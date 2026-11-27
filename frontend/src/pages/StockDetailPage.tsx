@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { getStockInfo, getStockHistory, getStockIndicators, getStockTrend } from '../api/client';
@@ -10,7 +10,10 @@ import { TrendAnalysisPanel } from '../components/TrendAnalysisPanel';
 import { ForecastPanel } from '../components/ForecastPanel';
 import { AIInsightsPanel } from '../components/AIInsightsPanel';
 import { NewsSentimentPanel } from '../components/NewsSentimentPanel';
-import { FundamentalsTab } from '../components/FundamentalsTab';
+// FundamentalsTab is Recharts-heavy — load it lazily on demand
+const FundamentalsTab = React.lazy(() =>
+  import('../components/FundamentalsTab').then((m) => ({ default: m.FundamentalsTab }))
+);
 import { checkClientMarketOpen } from '../hooks/useLiveTicker';
 import { BarChart3, Cpu, FileText, Newspaper, AlertCircle, RefreshCw, Layers, ArrowRight, HelpCircle, Award } from 'lucide-react';
 
@@ -325,7 +328,9 @@ export const StockDetailPage: React.FC = () => {
           {/* Tab: Fundamentals & Valuation View */}
           {activeTab === 'fundamentals' && (
             <div>
-              <FundamentalsTab ticker={ticker} />
+              <Suspense fallback={<div className="flex items-center justify-center min-h-[40vh] text-slate-400 text-sm animate-pulse">Loading Fundamentals…</div>}>
+                <FundamentalsTab ticker={ticker} />
+              </Suspense>
             </div>
           )}
 

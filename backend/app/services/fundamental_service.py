@@ -132,32 +132,32 @@ class FundamentalService:
         roa_0 = (ni_0 / ta_0) if (ni_0 is not None and ta_0 > 0) else None
         s1_passed = bool(roa_0 is not None and roa_0 > 0)
         signals.append(PiotroskiSignal(
-            signal_name="Positive Net Return on Assets (ROA)",
+            name="Positive Net Return on Assets (ROA)",
             category="Profitability",
             passed=s1_passed,
             score=1 if s1_passed else 0,
-            detail=f"Current ROA is {f'{roa_0*100:.2f}%' if roa_0 is not None else 'N/A'} (> 0)"
+            reason=f"Current ROA is {f'{roa_0*100:.2f}%' if roa_0 is not None else 'N/A'} (> 0)"
         ))
 
         # Signal 2: Positive Cash Flow from Operations
         cfo_0 = cfo_map.get(t0)
         s2_passed = bool(cfo_0 is not None and cfo_0 > 0)
         signals.append(PiotroskiSignal(
-            signal_name="Positive Operating Cash Flow (CFO)",
+            name="Positive Operating Cash Flow (CFO)",
             category="Profitability",
             passed=s2_passed,
             score=1 if s2_passed else 0,
-            detail=f"CFO is {f'{cfo_0:,.0f}' if cfo_0 is not None else 'N/A'} (> 0)"
+            reason=f"CFO is {f'{cfo_0:,.0f}' if cfo_0 is not None else 'N/A'} (> 0)"
         ))
 
         # Signal 3: Quality of Earnings (CFO > Net Income)
         s3_passed = bool(cfo_0 is not None and ni_0 is not None and cfo_0 > ni_0)
         signals.append(PiotroskiSignal(
-            signal_name="Quality of Earnings (CFO > Net Income)",
+            name="Quality of Earnings (CFO > Net Income)",
             category="Profitability",
             passed=s3_passed,
             score=1 if s3_passed else 0,
-            detail="Cash earnings exceed reported accrual accounting net income" if s3_passed else "Net income exceeds cash generated from operations"
+            reason="Cash earnings exceed reported accrual accounting net income" if s3_passed else "Net income exceeds cash generated from operations"
         ))
 
         # Signal 4: Change in ROA (ROA_t0 > ROA_t1)
@@ -166,11 +166,11 @@ class FundamentalService:
         roa_1 = (ni_1 / ta_1) if (ni_1 is not None and ta_1 > 0) else None
         s4_passed = bool(roa_0 is not None and roa_1 is not None and roa_0 > roa_1)
         signals.append(PiotroskiSignal(
-            signal_name="YoY Increase in ROA",
+            name="YoY Increase in ROA",
             category="Profitability",
             passed=s4_passed,
             score=1 if s4_passed else 0,
-            detail=f"ROA shifted from {f'{roa_1*100:.2f}%' if roa_1 is not None else 'N/A'} to {f'{roa_0*100:.2f}%' if roa_0 is not None else 'N/A'}"
+            reason=f"ROA shifted from {f'{roa_1*100:.2f}%' if roa_1 is not None else 'N/A'} to {f'{roa_0*100:.2f}%' if roa_0 is not None else 'N/A'}"
         ))
 
         # --- 2. Leverage & Liquidity Signals (3 points) ---
@@ -181,11 +181,11 @@ class FundamentalService:
         lev_1 = (ltd_1 / ta_1) if ta_1 > 0 else 0.0
         s5_passed = bool(lev_0 <= lev_1)
         signals.append(PiotroskiSignal(
-            signal_name="Lower Long-Term Debt Leverage",
+            name="Lower Long-Term Debt Leverage",
             category="Leverage/Liquidity",
             passed=s5_passed,
             score=1 if s5_passed else 0,
-            detail=f"Long-term debt ratio improved or remained steady ({lev_0:.3f} vs {lev_1:.3f})"
+            reason=f"Long-term debt ratio improved or remained steady ({lev_0:.3f} vs {lev_1:.3f})"
         ))
 
         # Signal 6: Increase in Current Ratio
@@ -197,11 +197,11 @@ class FundamentalService:
         cr_1 = (ca_1 / cl_1) if (ca_1 is not None and cl_1 and cl_1 > 0) else None
         s6_passed = bool(cr_0 is not None and cr_1 is not None and cr_0 > cr_1)
         signals.append(PiotroskiSignal(
-            signal_name="Improvement in Current Ratio",
+            name="Improvement in Current Ratio",
             category="Leverage/Liquidity",
             passed=s6_passed,
             score=1 if s6_passed else 0,
-            detail=f"Current ratio changed from {f'{cr_1:.2f}' if cr_1 is not None else 'N/A'} to {f'{cr_0:.2f}' if cr_0 is not None else 'N/A'}"
+            reason=f"Current ratio changed from {f'{cr_1:.2f}' if cr_1 is not None else 'N/A'} to {f'{cr_0:.2f}' if cr_0 is not None else 'N/A'}"
         ))
 
         # Signal 7: No Dilution (Shares t0 <= Shares t1)
@@ -209,11 +209,11 @@ class FundamentalService:
         sh_1 = shares_map.get(t1)
         s7_passed = bool(sh_0 is not None and sh_1 is not None and sh_0 <= sh_1 * 1.01) if (sh_0 and sh_1) else True
         signals.append(PiotroskiSignal(
-            signal_name="Zero Dilution / Share Count Discipline",
+            name="Zero Dilution / Share Count Discipline",
             category="Leverage/Liquidity",
             passed=s7_passed,
             score=1 if s7_passed else 0,
-            detail="No substantial new equity share issuance over the past fiscal year"
+            reason="No substantial new equity share issuance over the past fiscal year"
         ))
 
         # --- 3. Operating Efficiency Signals (2 points) ---
@@ -226,11 +226,11 @@ class FundamentalService:
         gm_1 = (gp_1 / rev_1) if (gp_1 is not None and rev_1 and rev_1 > 0) else None
         s8_passed = bool(gm_0 is not None and gm_1 is not None and gm_0 > gm_1) if (gm_0 is not None and gm_1 is not None) else False
         signals.append(PiotroskiSignal(
-            signal_name="Expansion in Gross Margin",
+            name="Expansion in Gross Margin",
             category="Operating Efficiency",
             passed=s8_passed,
             score=1 if s8_passed else 0,
-            detail=f"Gross margin shifted from {f'{gm_1*100:.1f}%' if gm_1 is not None else 'N/A'} to {f'{gm_0*100:.1f}%' if gm_0 is not None else 'N/A'}"
+            reason=f"Gross margin shifted from {f'{gm_1*100:.1f}%' if gm_1 is not None else 'N/A'} to {f'{gm_0*100:.1f}%' if gm_0 is not None else 'N/A'}"
         ))
 
         # Signal 9: Higher Asset Turnover
@@ -238,11 +238,11 @@ class FundamentalService:
         at_1 = (rev_1 / ta_1) if (rev_1 is not None and ta_1 > 0) else None
         s9_passed = bool(at_0 is not None and at_1 is not None and at_0 > at_1)
         signals.append(PiotroskiSignal(
-            signal_name="Increase in Asset Turnover Ratio",
+            name="Increase in Asset Turnover Ratio",
             category="Operating Efficiency",
             passed=s9_passed,
             score=1 if s9_passed else 0,
-            detail=f"Asset turnover shifted from {f'{at_1:.2f}' if at_1 is not None else 'N/A'} to {f'{at_0:.2f}' if at_0 is not None else 'N/A'}"
+            reason=f"Asset turnover shifted from {f'{at_1:.2f}' if at_1 is not None else 'N/A'} to {f'{at_0:.2f}' if at_0 is not None else 'N/A'}"
         ))
 
         total_score = sum(s.score for s in signals)
@@ -453,11 +453,8 @@ class FundamentalService:
             return ValuationPercentile(
                 percentile=round(percentile_rank, 1),
                 current_pe=round(current_pe, 2),
-                historical_low_pe=min_val,
                 min_pe=min_val,
-                historical_high_pe=max_val,
                 max_pe=max_val,
-                historical_median_pe=med_val,
                 median_pe=med_val,
                 label="Approximate Historical Valuation Percentile",
                 is_approximate=True,
@@ -554,7 +551,6 @@ class FundamentalService:
         pillars.append(ScorePillar(
             name="Profitability & Returns",
             weight=round(p1_weight / 100.0, 4),
-            weight_pct=p1_weight,
             score=round(p1_score, 1),
             weighted_score=round(p1_score * (p1_weight / 100.0), 2),
             components=p1_components,
@@ -608,7 +604,6 @@ class FundamentalService:
         pillars.append(ScorePillar(
             name="Solvency & Balance Sheet Health",
             weight=round(p2_weight / 100.0, 4),
-            weight_pct=p2_weight,
             score=round(p2_score, 1),
             weighted_score=round(p2_score * (p2_weight / 100.0), 2),
             components=p2_components,
@@ -648,7 +643,6 @@ class FundamentalService:
         pillars.append(ScorePillar(
             name="Growth Trajectory",
             weight=round(p3_weight / 100.0, 4),
-            weight_pct=p3_weight,
             score=round(p3_score, 1),
             weighted_score=round(p3_score * (p3_weight / 100.0), 2),
             components=p3_components,
@@ -703,7 +697,6 @@ class FundamentalService:
         pillars.append(ScorePillar(
             name="Valuation Multiples",
             weight=round(p4_weight / 100.0, 4),
-            weight_pct=p4_weight,
             score=round(p4_score, 1),
             weighted_score=round(p4_score * (p4_weight / 100.0), 2),
             components=p4_components,
@@ -733,14 +726,10 @@ class FundamentalService:
 
         return FundamentalScoreResult(
             total_score=total_fundamental_score,
-            category=cat,
             rating=cat,
             pillars=pillars,
-            pillar_scores=pillars,
             is_financial_sector=is_financial,
-            coverage=coverage,
-            coverage_note=coverage_note,
-            methodology_note=methodology
+            methodology_note=coverage_note or methodology
         )
 
     @classmethod
@@ -786,12 +775,7 @@ class FundamentalService:
                 "reflect subdued conditions or persistent downward pressure."
             )
 
-        thresholds = {
-            "fundamental_threshold_healthy": 60.0,
-            "technical_threshold_bullish": 20.0,
-            "fundamental_score_range": "0 to 100",
-            "technical_score_range": "-100 to +100"
-        }
+        thresholds_used = "Fundamental >= 60.0 (Healthy), Technical >= +20.0 (Bullish)"
 
         disclaimer = (
             "EDUCATIONAL ANALYTICAL ASSESSMENT ONLY • NOT FINANCIAL ADVICE. "
@@ -801,11 +785,11 @@ class FundamentalService:
 
         return CombinedVerdict(
             fundamental_score=round(fundamental_score, 1),
-            technical_signal_score=round(technical_signal_score, 1),
+            technical_score=round(technical_signal_score, 1),
             quadrant=quadrant,
             quadrant_label=label,
             quadrant_description=desc,
-            thresholds=thresholds,
+            thresholds_used=thresholds_used,
             disclaimer=disclaimer
         )
 
@@ -1120,7 +1104,7 @@ class FundamentalService:
             op_m = round((op / r) * 100.0, 2) if (op and r and r > 0) else None
             ni_m = round((ni / r) * 100.0, 2) if (ni and r and r > 0) else None
             annual_trends.append(AnnualFinancialTrend(
-                period=p[:4] if len(p) >= 4 else p,
+                year=p[:4] if len(p) >= 4 else p,
                 revenue=r,
                 operating_income=op,
                 net_income=ni,

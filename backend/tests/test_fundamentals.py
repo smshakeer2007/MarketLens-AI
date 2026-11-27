@@ -116,9 +116,9 @@ def test_composite_fundamental_score_weighting(fund_service):
 
     score_res = fund_service.calculate_fundamental_score(ratios, piot, altman, val_pct, trends, is_financial=False)
     assert 0 <= score_res.total_score <= 100
-    assert len(score_res.pillar_scores) == 4
+    assert len(score_res.pillars) == 4
     # Check weights sum to 1.0 (or 100%)
-    total_weights = sum(p.weight for p in score_res.pillar_scores)
+    total_weights = sum(p.weight for p in score_res.pillars)
     assert pytest.approx(total_weights, 0.01) == 1.0
 
 def test_composite_score_financial_sector_reweighting(fund_service):
@@ -133,8 +133,8 @@ def test_composite_score_financial_sector_reweighting(fund_service):
     score_res = fund_service.calculate_fundamental_score(ratios, piot, altman, val_pct, [], is_financial=True)
     assert score_res.is_financial_sector is True
     assert 0 <= score_res.total_score <= 100
-    assert score_res.coverage_note is not None
-    assert "financial" in score_res.coverage_note.lower() or "banking" in score_res.coverage_note.lower()
+    assert score_res.methodology_note is not None
+    assert "financial" in score_res.methodology_note.lower() or "banking" in score_res.methodology_note.lower()
 
 def test_combined_verdict_purely_descriptive_taxonomy(fund_service):
     # 1. Quality Compounder (Strong Fund >= 60, Bullish Tech >= 20)

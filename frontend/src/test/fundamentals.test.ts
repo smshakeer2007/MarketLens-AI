@@ -70,9 +70,9 @@ describe('Phase 1 Fundamental Data Structures and Rules', () => {
   it('validates valuation percentile approximate disclaimer', () => {
     const mockValuationPercentile = {
       current_pe: 28.4,
-      historical_low_pe: 14.2,
-      historical_high_pe: 42.1,
-      historical_median_pe: 24.5,
+      min_pe: 14.2,
+      max_pe: 42.1,
+      median_pe: 24.5,
       percentile: 62.0,
       is_approximate: true,
       caveat:

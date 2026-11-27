@@ -435,9 +435,9 @@ export interface ShareholdingPattern {
 
 export interface ValuationPercentile {
   current_pe?: number | null;
-  historical_low_pe?: number | null;
-  historical_high_pe?: number | null;
-  historical_median_pe?: number | null;
+  min_pe?: number | null;
+  max_pe?: number | null;
+  median_pe?: number | null;
   percentile?: number | null;
   is_approximate: boolean;
   history_months: number;
@@ -447,8 +447,9 @@ export interface ValuationPercentile {
 
 export interface ScoreComponent {
   name: string;
-  max_points: number;
-  points_awarded: number;
+  metric_value?: number | null;
+  score: number;
+  max_score: number;
   reason: string;
 }
 
@@ -456,20 +457,23 @@ export interface ScorePillar {
   name: string;
   weight: number;
   score: number;
+  weighted_score?: number;
   components: ScoreComponent[];
+  summary?: string;
 }
 
 export interface FundamentalScoreResult {
   total_score: number;
   rating: string;
-  pillar_scores: ScorePillar[];
+  pillars: ScorePillar[];
   is_financial_sector: boolean;
-  coverage_note?: string | null;
+  methodology_note?: string | null;
 }
 
 export interface CombinedVerdict {
-  technical_score: number;
   fundamental_score: number;
+  technical_score: number;
+  quadrant?: string;
   quadrant_label: string;
   quadrant_description: string;
   thresholds_used: string;

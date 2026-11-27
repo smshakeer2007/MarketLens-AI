@@ -431,11 +431,11 @@ class PDFReportService:
             elements.append(Spacer(1, 8))
 
             # Pillar Breakdown Table
-            if fs and fs.pillar_scores:
-                pillar_headers = [Paragraph(f"<b>{p.name} ({int(p.weight * 100)}%)</b>", table_cell_bold) for p in fs.pillar_scores]
-                pillar_vals = [Paragraph(f"{p.score:.1f} / 100", table_cell_style) for p in fs.pillar_scores]
-                col_w = int(540 / len(fs.pillar_scores))
-                pillar_table = Table([pillar_headers, pillar_vals], colWidths=[col_w] * len(fs.pillar_scores))
+            if fs and fs.pillars:
+                pillar_headers = [Paragraph(f"<b>{p.name} ({int(p.weight * 100)}%)</b>", table_cell_bold) for p in fs.pillars]
+                pillar_vals = [Paragraph(f"{p.score:.1f} / 100", table_cell_style) for p in fs.pillars]
+                col_w = int(540 / len(fs.pillars))
+                pillar_table = Table([pillar_headers, pillar_vals], colWidths=[col_w] * len(fs.pillars))
                 pillar_table.setStyle(TableStyle([
                     ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#F1F5F9')),
                     ('BOX', (0,0), (-1,-1), 0.5, colors.HexColor('#CBD5E1')),

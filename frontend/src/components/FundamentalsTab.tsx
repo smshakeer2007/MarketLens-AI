@@ -255,16 +255,16 @@ export const FundamentalsTab: React.FC<FundamentalsTabProps> = ({ ticker }) => {
               />
             </div>
 
-            {fundamental_score.coverage_note && (
+            {fundamental_score.methodology_note && (
               <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-2 font-medium">
-                {fundamental_score.coverage_note}
+                {fundamental_score.methodology_note}
               </p>
             )}
           </div>
 
           {/* Mini Pillars Overview */}
           <div className="grid grid-cols-2 gap-2 mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 text-xs">
-            {fundamental_score.pillar_scores.map((pillar) => (
+            {fundamental_score.pillars.map((pillar) => (
               <div key={pillar.name} className="p-2 rounded-xl bg-slate-50 dark:bg-slate-900/50">
                 <div className="flex justify-between items-center text-slate-500 dark:text-slate-400 text-[11px]">
                   <span>{pillar.name}</span>
@@ -341,7 +341,7 @@ export const FundamentalsTab: React.FC<FundamentalsTabProps> = ({ ticker }) => {
           Fundamental Score Breakdown (4 Pillars)
         </h4>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {fundamental_score.pillar_scores.map((pillar: ScorePillar) => (
+          {fundamental_score.pillars.map((pillar: ScorePillar) => (
             <div
               key={pillar.name}
               className="bg-white dark:bg-fintech-card p-4 rounded-2xl border border-slate-200 dark:border-fintech-cardBorder shadow-sm"
@@ -377,7 +377,7 @@ export const FundamentalsTab: React.FC<FundamentalsTabProps> = ({ ticker }) => {
                       {comp.name}
                     </span>
                     <span className="font-semibold text-slate-700 dark:text-slate-300">
-                      {comp.points_awarded}/{comp.max_points}
+                      {comp.score}/{comp.max_score}
                     </span>
                   </div>
                 ))}
@@ -837,9 +837,9 @@ export const FundamentalsTab: React.FC<FundamentalsTabProps> = ({ ticker }) => {
             {valuation_percentile.current_pe && (
               <div className="my-4 space-y-2">
                 <div className="flex justify-between text-[11px] text-slate-500">
-                  <span>Low: {valuation_percentile.historical_low_pe?.toFixed(1)}x</span>
-                  <span>Median: {valuation_percentile.historical_median_pe?.toFixed(1)}x</span>
-                  <span>High: {valuation_percentile.historical_high_pe?.toFixed(1)}x</span>
+                  <span>Low: {valuation_percentile.min_pe?.toFixed(1)}x</span>
+                  <span>Median: {valuation_percentile.median_pe?.toFixed(1)}x</span>
+                  <span>High: {valuation_percentile.max_pe?.toFixed(1)}x</span>
                 </div>
                 <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full relative overflow-hidden">
                   <div

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 
 class RatioItem(BaseModel):
@@ -16,8 +16,7 @@ class RatioItem(BaseModel):
     is_applicable: bool = True
 
 class AnnualFinancialTrend(BaseModel):
-    year: str = ""
-    period: Optional[str] = None
+    year: str
     revenue: Optional[float] = None
     operating_income: Optional[float] = None
     net_income: Optional[float] = None
@@ -30,19 +29,8 @@ class AnnualFinancialTrend(BaseModel):
     operating_cash_flow: Optional[float] = None
     free_cash_flow: Optional[float] = None
 
-    @model_validator(mode="before")
-    @classmethod
-    def sync_year_period(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            y = data.get("year") or data.get("period") or ""
-            p = data.get("period") or data.get("year") or ""
-            data["year"] = str(y)
-            data["period"] = str(p)
-        return data
-
 class QuarterlyFinancialTrend(BaseModel):
-    quarter: str = ""
-    period: Optional[str] = None
+    quarter: str
     revenue: Optional[float] = None
     net_income: Optional[float] = None
     diluted_eps: Optional[float] = None
@@ -51,38 +39,13 @@ class QuarterlyFinancialTrend(BaseModel):
     yoy_net_income_growth_pct: Optional[float] = None
     qoq_net_income_growth_pct: Optional[float] = None
 
-    @model_validator(mode="before")
-    @classmethod
-    def sync_quarter_period(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            q = data.get("quarter") or data.get("period") or ""
-            data["quarter"] = str(q)
-            data["period"] = str(q)
-        return data
-
 class PiotroskiSignal(BaseModel):
     id: str = ""
-    name: str = ""
-    signal_name: Optional[str] = None
+    name: str
     category: str = ""  # "Profitability", "Leverage & Liquidity", "Operating Efficiency"
     passed: bool
     score: int
     reason: str = ""
-    detail: Optional[str] = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def sync_fields(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            name = data.get("name") or data.get("signal_name") or ""
-            sig = data.get("signal_name") or data.get("name") or ""
-            reason = data.get("reason") or data.get("detail") or ""
-            detail = data.get("detail") or data.get("reason") or ""
-            data["name"] = name
-            data["signal_name"] = sig
-            data["reason"] = reason
-            data["detail"] = detail
-        return data
 
 class PiotroskiScoreResult(BaseModel):
     score: Optional[int] = None
@@ -118,11 +81,8 @@ class ShareholdingPattern(BaseModel):
 
 class ValuationPercentile(BaseModel):
     current_pe: Optional[float] = None
-    historical_low_pe: Optional[float] = None
     min_pe: Optional[float] = None
-    historical_high_pe: Optional[float] = None
     max_pe: Optional[float] = None
-    historical_median_pe: Optional[float] = None
     median_pe: Optional[float] = None
     percentile: Optional[float] = None
     label: str = "Approximate Historical Valuation Percentile"
@@ -136,62 +96,29 @@ class ScoreComponent(BaseModel):
     metric_value: Optional[float] = None
     score: float = 0.0
     max_score: float = 100.0
-    points_awarded: float = 0.0
-    max_points: float = 100.0
     reason: str = ""
 
 class ScorePillar(BaseModel):
     name: str
     weight: float = 0.25
-    weight_pct: float = 25.0
     score: float = 0.0
     weighted_score: float = 0.0
     components: List[ScoreComponent] = []
     summary: str = ""
 
-    @model_validator(mode="before")
-    @classmethod
-    def sync_weights(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            wp = data.get("weight_pct")
-            w = data.get("weight")
-            if wp is not None and w is None:
-                data["weight"] = round(float(wp) / 100.0, 4)
-            elif w is not None and wp is None:
-                data["weight_pct"] = round(float(w) * 100.0, 2)
-        return data
-
 class FundamentalScoreResult(BaseModel):
     total_score: float
     rating: str = "Moderate"
-    category: str = "Moderate"
-    pillar_scores: List[ScorePillar] = []
     pillars: List[ScorePillar] = []
     is_financial_sector: bool = False
-    coverage: str = "full"
-    coverage_note: Optional[str] = None
     methodology_note: Optional[str] = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def sync_pillars_and_ratings(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            p = data.get("pillar_scores") or data.get("pillars") or []
-            data["pillar_scores"] = p
-            data["pillars"] = p
-            r = data.get("rating") or data.get("category") or "Moderate"
-            data["rating"] = r
-            data["category"] = r
-        return data
 
 class CombinedVerdict(BaseModel):
     fundamental_score: float
     technical_score: float = 0.0
-    technical_signal_score: float = 0.0
     quadrant: str = "NEUTRAL"
     quadrant_label: str
     quadrant_description: str
-    thresholds: Dict[str, Any] = {}
     thresholds_used: str = ""
     disclaimer: str
 

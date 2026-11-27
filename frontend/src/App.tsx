@@ -1,15 +1,33 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from './context/ThemeContext';
 import { Navbar } from './components/Navbar';
 import { DisclaimerBanner } from './components/DisclaimerBanner';
-import { StockDetailPage } from './pages/StockDetailPage';
-import { MethodologyPage } from './pages/MethodologyPage';
-import { ComparePage } from './pages/ComparePage';
-import { BacktestPage } from './pages/BacktestPage';
-import { WatchlistPage } from './pages/WatchlistPage';
 import { pingBackend } from './api/client';
+
+// Route-level code splitting: pages load on demand
+const StockDetailPage = React.lazy(() =>
+  import('./pages/StockDetailPage').then((m) => ({ default: m.StockDetailPage }))
+);
+const MethodologyPage = React.lazy(() =>
+  import('./pages/MethodologyPage').then((m) => ({ default: m.MethodologyPage }))
+);
+const ComparePage = React.lazy(() =>
+  import('./pages/ComparePage').then((m) => ({ default: m.ComparePage }))
+);
+const BacktestPage = React.lazy(() =>
+  import('./pages/BacktestPage').then((m) => ({ default: m.BacktestPage }))
+);
+const WatchlistPage = React.lazy(() =>
+  import('./pages/WatchlistPage').then((m) => ({ default: m.WatchlistPage }))
+);
+
+const PageFallback: React.FC = () => (
+  <div className="flex items-center justify-center min-h-[40vh] text-slate-400 text-sm animate-pulse">
+    Loading…
+  </div>
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -37,16 +55,18 @@ export const App: React.FC = () => {
             <Navbar />
             
             <main className="flex-1">
-              <Routes>
-                <Route path="/" element={<Navigate to="/stock/AAPL" replace />} />
-                <Route path="/stock/:ticker" element={<StockDetailPage />} />
-                <Route path="/compare" element={<ComparePage />} />
-                <Route path="/backtest" element={<BacktestPage />} />
-                <Route path="/watchlist" element={<WatchlistPage />} />
-                <Route path="/methodology" element={<MethodologyPage />} />
-                {/* Fallback to stock detail */}
-                <Route path="*" element={<Navigate to="/stock/AAPL" replace />} />
-              </Routes>
+              <Suspense fallback={<PageFallback />}>
+                <Routes>
+                  <Route path="/" element={<Navigate to="/stock/AAPL" replace />} />
+                  <Route path="/stock/:ticker" element={<StockDetailPage />} />
+                  <Route path="/compare" element={<ComparePage />} />
+                  <Route path="/backtest" element={<BacktestPage />} />
+                  <Route path="/watchlist" element={<WatchlistPage />} />
+                  <Route path="/methodology" element={<MethodologyPage />} />
+                  {/* Fallback to stock detail */}
+                  <Route path="*" element={<Navigate to="/stock/AAPL" replace />} />
+                </Routes>
+              </Suspense>
             </main>
 
             <footer className="border-t border-slate-200 dark:border-fintech-cardBorder py-6 mt-12 bg-white/60 dark:bg-fintech-darker/60 text-center text-xs text-slate-500 dark:text-slate-400">
