@@ -82,6 +82,7 @@ export interface CurrencySummary {
 }
 
 export interface CombinedCurrencySummary extends CurrencySummary {
+  xirr_is_approximate: boolean;
   fx_pair: string;
   fx_rate: number;
   fx_timestamp: string;
@@ -103,6 +104,9 @@ export interface ExcludedHoldingItem {
 
 export interface PortfolioRiskResponse {
   lookback: string;
+  base_currency: string;
+  fx_applied: boolean;
+  fx_note: string;
   benchmark: string;
   risk_free_rate_pct: number;
   included_tickers: string[];
@@ -167,8 +171,20 @@ export interface FrontierPoint {
   sharpe_ratio: number;
 }
 
+export interface LookbackSensitivityItem {
+  lookback: string;
+  available: boolean;
+  data_points: number;
+  min_variance_weights: Record<string, number>;
+  max_sharpe_weights: Record<string, number>;
+  note: string;
+}
+
 export interface PortfolioOptimizeResponse {
   lookback: string;
+  base_currency: string;
+  fx_applied: boolean;
+  fx_note: string;
   tickers: string[];
   excluded_holdings: ExcludedHoldingItem[];
   data_points: number;
@@ -179,6 +195,7 @@ export interface PortfolioOptimizeResponse {
   min_variance: OptimizerPortfolioPoint;
   max_sharpe: OptimizerPortfolioPoint;
   efficient_frontier: FrontierPoint[];
+  lookback_sensitivity: LookbackSensitivityItem[];
   warning: string;
   disclaimer: string;
 }

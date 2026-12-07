@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from backend.app.api.v1.endpoints import stocks, compare, backtest, watchlist, phase2, screener, alerts, portfolio
+from backend.app.api.v1.endpoints import stocks, compare, backtest, watchlist, phase2, screener, alerts, portfolio, advanced
 from backend.app.core.security import require_access_key
 
 api_router = APIRouter()
@@ -20,4 +20,9 @@ api_router.include_router(
     prefix="/portfolio",
     tags=["Phase 5 — Portfolio Tracker"],
     dependencies=[Depends(require_access_key)],
+)
+api_router.include_router(
+    advanced.router,
+    prefix="",
+    tags=["Phase 6 — Advanced Analysis"],
 )

@@ -112,6 +112,7 @@ class CombinedCurrencySummary(CurrencySummary):
     fx_pair: str = "USD/INR"
     fx_rate: float
     fx_timestamp: str
+    xirr_is_approximate: bool = False
 
 
 class PortfolioSummaryResponse(BaseModel):
@@ -132,6 +133,9 @@ class ExcludedHoldingItem(BaseModel):
 
 class PortfolioRiskResponse(BaseModel):
     lookback: str
+    base_currency: str = "INR"
+    fx_applied: bool = False
+    fx_note: str = ""
     benchmark: str
     risk_free_rate_pct: float
     included_tickers: List[str]
@@ -200,8 +204,20 @@ class FrontierPoint(BaseModel):
     sharpe_ratio: float
 
 
+class LookbackSensitivityItem(BaseModel):
+    lookback: str
+    available: bool
+    data_points: int = 0
+    min_variance_weights: Dict[str, float] = Field(default_factory=dict)
+    max_sharpe_weights: Dict[str, float] = Field(default_factory=dict)
+    note: str = ""
+
+
 class PortfolioOptimizeResponse(BaseModel):
     lookback: str
+    base_currency: str = "INR"
+    fx_applied: bool = False
+    fx_note: str = ""
     tickers: List[str]
     excluded_holdings: List[ExcludedHoldingItem] = Field(default_factory=list)
     data_points: int
@@ -212,6 +228,7 @@ class PortfolioOptimizeResponse(BaseModel):
     min_variance: OptimizerPortfolioPoint
     max_sharpe: OptimizerPortfolioPoint
     efficient_frontier: List[FrontierPoint]
+    lookback_sensitivity: List[LookbackSensitivityItem] = Field(default_factory=list)
     warning: str
     disclaimer: str
 
@@ -330,6 +347,7 @@ class PortfolioExportPayload(BaseModel):
 
 class PortfolioImportRequest(BaseModel):
     mode: Literal["replace", "merge"] = "merge"
+    confirm_replace: bool = False
     holdings: List[BackupHolding]
 
 

@@ -203,16 +203,38 @@ flowchart TD
   - **Security Warning**: Leaving `APP_ACCESS_KEY` empty is intended strictly for local development. **Without `APP_ACCESS_KEY`, any publicly deployed instance exposes your alerts and portfolio holdings/transactions to anyone who visits the URL.**
 - **FIFO Lot Accounting & XIRR (`/portfolio`)**:
   - Tracks holdings (`portfolio_holdings`) and dated buy/sell transactions with fees (`portfolio_transactions`), computing FIFO open lots, average cost, realized & unrealized P&L, day change, weights, and annualized XIRR via a bracketed `scipy.optimize.brentq` solver (returning `N/A` with reason when `< 2` flows, no sign change, or `< 30` days).
-- **Multi-Currency Valuation**:
-  - Never adds INR and USD silently — always shows separate per-currency totals. Offers an optional combined INR or USD view using the live `USD/INR` (`INR=X`) rate labeled with rate and timestamp (falling back to per-currency totals if FX is unavailable).
-- **Portfolio Risk, Allocation & Concentration**:
-  - Applies current weights to historical daily prices (6M / 1Y / 3Y) to compute annualized volatility, max drawdown, Sharpe ratio (market-aware risk-free rate), Beta vs `^NSEI`/`SPY`, 1-day 95% & 99% historical VaR, and pairwise correlation heatmap, clearly noting it uses current weights rather than historical transaction-weighted returns and reporting any excluded short-history holdings.
+- **Multi-Currency Valuation & Historical-FX Combined XIRR**:
+  - Never adds INR and USD silently — always shows separate per-currency totals. Offers an optional combined INR or USD view using the live `USD/INR` (`INR=X`) rate labeled with rate and timestamp (falling back to per-currency totals if FX is unavailable). Combined XIRR converts each dated past cash flow at the historical `USD/INR` rate of that date and the final value at today's rate; if historical FX is unavailable, it falls back to today's rate and labels XIRR `"Approximate (uses current FX for past flows)"`.
+- **Single-Base-Currency Portfolio Risk, Allocation & Concentration**:
+  - Converts all holding price series into one selectable base currency (`INR` or `USD`, defaulting to the largest valued currency) using historical daily `USD/INR` (`INR=X`, forward-filled across holidays) so currency moves are included in returns. Selects the benchmark (`^NSEI` for INR, `SPY` for USD) and risk-free rate by base currency, and computes annualized volatility, max drawdown, Sharpe ratio, Beta, 1-day 95% & 99% historical VaR, and pairwise correlation heatmap, reporting aligned days and any excluded holdings.
   - Holding & sector allocation charts with configurable descriptive concentration notices (defaults: single stock > 25%, sector > 40%).
 - **Broker CSV Import Wizard**:
   - In-memory parsing (uploaded files are never saved to disk) with auto-detection for **Zerodha** (`Instrument`, `Qty.`, `Avg. cost`), **Groww**, and **Generic** formats, editable column mapping, `.NS`/`.BO`/US ticker normalization, row-level validation, duplicate detection, user-selected purchase date, and explicit XIRR unreliability caveats for imported rows.
-- **Educational Mean-Variance Optimizer**:
-  - Optional SciPy SLSQP long-only Minimum-Variance and Maximum-Sharpe weights with a configurable per-stock weight cap (default 30%) and an Efficient Frontier chart plotting the current portfolio (`>= 3` holdings, `>= 60` trading days), accompanied by prominent warnings that historical estimates are highly sensitive to lookback windows and are not recommendations.
-- **Portable JSON Backup**: `GET /api/v1/portfolio/export` and `POST /api/v1/portfolio/import` (`merge` or `replace` mode with full FIFO validation).
+- **Educational Mean-Variance Optimizer & Lookback Sensitivity**:
+  - Optional SciPy SLSQP long-only Minimum-Variance and Maximum-Sharpe weights in the chosen base currency with a configurable per-stock weight cap (default 30%), an Efficient Frontier chart, explicit **in-sample fit** labels, and a side-by-side **6M vs 1Y vs 3Y lookback sensitivity table** showing how much optimized weights shift across lookback windows.
+- **Portable JSON Backup with Destructive Confirmation**: `GET /api/v1/portfolio/export` and `POST /api/v1/portfolio/import` (`merge` or `replace` mode with full FIFO validation; `replace` requires `confirm_replace: true` and presents a confirmation dialog naming counts to be deleted plus a one-click backup download).
+
+### 14. Advanced Technical Analysis, Multi-Timeframe, Seasonality & Market Context (Phase 6)
+- **Additive Chart Overlays (Signal Score Unchanged)**:
+  - All new overlays are toggleable on the candlestick chart, persisted in browser `localStorage` (with `try/catch` safety), include plain-English beginner tooltips, and leave existing Signal Score weights completely untouched:
+  - **Supertrend** (Wilder ATR 10, multiplier 3.0, configurable), **Parabolic SAR** (step 0.02, max 0.20), **Ichimoku Cloud** (9/26/52 with +26 forward-displaced cloud dates), **On-Balance Volume (OBV)** sub-panel, **Anchored VWAP** (user-pickable anchor date) & **Rolling 20D/50D VWAP** (explicitly labeled as multi-day VWAP, not daily-reset intraday VWAP), **Fibonacci Retracement** (23.6%–78.6% with explicit swing dates, prices, and detection window), and **Heuristic Support/Resistance Zones** (clustered local pivots with touch counts and last touch dates).
+- **Multi-Timeframe Alignment (Daily · Weekly · Monthly)**:
+  - Resamples cached 5-year daily OHLCV bars into Weekly (`W-FRI`) and Monthly (`ME`) bars with zero extra Yahoo downloads, computing trend state, RSI(14), MACD state, price vs SMA 50/200, and unchanged Signal Score per timeframe, plus a descriptive agreement summary. Timeframes with too few bars honestly report `"Not enough history"`.
+- **Historical Seasonality (Calendar Month & Weekday)**:
+  - Computes average/median return, win rate %, and sample size per month (Jan–Dec) and weekday (Mon–Fri) from longest available history (`range="max"`). Greys out cells with fewer than `min_samples` observations (default 5) and clearly labels results as historical/descriptive only (not predictive).
+- **Market Context Widget**:
+  - Displays India VIX (`^INDIAVIX`), NIFTY 50 (`^NSEI`), Bank NIFTY (`^NSEBANK`), CBOE VIX (`^VIX`), and S&P 500 (`^GSPC`) with latest level, 1D & 1M changes, distance vs 50/200 DMA, 1-year VIX percentile, and refresh timestamp — filtered to the ticker's market on `/stock/:ticker` and shown in full on `/sectors`.
+
+---
+
+## 🚫 Data Not Available
+
+MarketLens AI prioritizes data honesty over completeness. Rather than scraping unstable third-party websites or displaying fabricated placeholder numbers, the following market datasets are **intentionally omitted** because no reliable, free, non-scraping API provides them alongside `yfinance`:
+
+- **FII / DII Institutional Flows (India)**: Daily Foreign/Domestic Institutional Investor cash & derivatives flow tables are not exposed by `yfinance` or any free official API without brittle HTML scraping of NSE/NSDL pages.
+- **NSE Delivery Percentage**: Exchange-level deliverable quantity vs traded quantity percentages are not included in Yahoo Finance OHLCV feeds.
+- **Options Chain Analytics (PCR, Max Pain, Open Interest)**: Full Indian NSE options chains are unavailable via `yfinance`, and free US option chains lack consistent historical OI snapshots needed for reliable cross-market PCR/max-pain analytics.
+- **Indian Promoter Pledging & Detailed Shareholding Split**: Shown as `"Not available from current data source"` in the Fundamentals tab.
 
 ---
 
@@ -320,8 +342,8 @@ The repository includes a ready-to-use [`render.yaml`](render.yaml) blueprint:
 
 ## 🧪 Testing Suite
 
-### Backend Unit & Integration Tests (128 Tests)
-Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring & earnings-quality flags, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A shared access key, and Phase 5 portfolio tracker (FIFO lots, XIRR, multi-currency, risk/VaR, concentration, broker CSVs, SciPy optimizer, JSON backup):
+### Backend Unit & Integration Tests (143 Tests)
+Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring & earnings-quality flags, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A shared access key, Phase 5 portfolio tracker (FIFO lots, historical-FX XIRR, single-base-currency FX risk, concentration, broker CSVs, SciPy optimizer & 6M/1Y/3Y sensitivity, JSON backup), and Phase 6 advanced analysis (hand-verified Supertrend, Parabolic SAR, Ichimoku displacement, OBV, Anchored/Rolling VWAP, Fibonacci, heuristic S&R, OHLCV resampling, seasonality, market-context VIX percentile):
 
 ```bash
 # Windows
@@ -331,8 +353,8 @@ Run the complete backend test suite covering mathematical indicator accuracy, fu
 pytest backend/tests -v
 ```
 
-### Frontend Unit & Component Tests (52 Tests — Vitest + RTL)
-Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A access key helpers, Phase 5 portfolio helpers, disclaimers, and interactive widgets:
+### Frontend Unit & Component Tests (57 Tests — Vitest + RTL)
+Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A access key helpers, Phase 5 portfolio helpers, Phase 6 overlay persistence/tooltips/seasonality helpers, disclaimers, and interactive widgets:
 
 ```bash
 cd frontend
@@ -357,6 +379,10 @@ All endpoints are versioned under `/api/v1`:
 | `GET` | `/stocks/{ticker}/info` | Company fundamentals, currency, 52W high/low |
 | `GET` | `/stocks/{ticker}/history?range=&interval=` | Historical OHLCV candlestick bars |
 | `GET` | `/stocks/{ticker}/indicators?range=` | Snapshot and time-series of SMA, EMA, BB, RSI, MACD, etc. |
+| `GET` | `/stocks/{ticker}/advanced-indicators?range=` | Phase 6 additive overlays: Supertrend, PSAR, Ichimoku (+26 cloud), OBV, Anchored/Rolling VWAP, Fibonacci, heuristic S/R |
+| `GET` | `/stocks/{ticker}/multi-timeframe` | Daily, Weekly (`W-FRI`), and Monthly (`ME`) resampled trend & Signal Score alignment |
+| `GET` | `/stocks/{ticker}/seasonality?min_samples=5` | Historical calendar-month & weekday returns/win-rates with sample-size gating |
+| `GET` | `/market-context` | India VIX, NIFTY 50, Bank NIFTY, CBOE VIX, S&P 500 levels, DMA distances & 1Y VIX percentile |
 | `GET` | `/stocks/{ticker}/trend` | Primary trend classification and transparent Signal Score |
 | `POST` | `/stocks/{ticker}/predict` | Machine learning price forecast with confidence intervals |
 | `GET` | `/stocks/{ticker}/sentiment` | News headline sentiment polarity scores and distribution |

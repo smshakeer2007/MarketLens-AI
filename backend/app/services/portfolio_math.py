@@ -218,6 +218,97 @@ def compute_xirr(
     return None, "XIRR solver did not converge to a valid annualized rate."
 
 
+# ── 2b. Historical FX Conversion Helpers ──────────────────────────────────────
+
+def lookup_fx_on_date(
+    fx_series_usd_inr: Optional[pd.Series],
+    target_date: datetime.date,
+) -> Optional[float]:
+    """
+    Looks up the USD/INR exchange rate on or immediately before `target_date`
+    (forward-filling across weekends and market holidays).
+    Returns None if the historical FX series is unavailable.
+    """
+    if fx_series_usd_inr is None or fx_series_usd_inr.dropna().empty:
+        return None
+    s = fx_series_usd_inr.dropna().astype(float).sort_index()
+    idx_dates = pd.to_datetime(s.index).tz_localize(None)
+    s_norm = pd.Series(s.values, index=idx_dates)
+    ts = pd.Timestamp(target_date)
+    prior = s_norm.loc[:ts]
+    if not prior.empty:
+        val = float(prior.iloc[-1])
+        return val if (math.isfinite(val) and val > 0) else None
+    # If target_date predates earliest FX bar, return earliest known FX rate
+    first = float(s_norm.iloc[0])
+    return first if (math.isfinite(first) and first > 0) else None
+
+
+def convert_price_series_to_base(
+    price_series_map: Dict[str, pd.Series],
+    holding_currencies: Dict[str, str],
+    fx_series_usd_inr: Optional[pd.Series],
+    base_currency: str,
+) -> Tuple[Dict[str, pd.Series], bool, str]:
+    """
+    Converts every holding's price series to ONE `base_currency` ("INR" or "USD")
+    using the historical USD/INR series aligned on dates (forward-filled across holidays).
+
+    Returns (converted_map, fx_applied, fx_note).
+    If a holding requires FX conversion and historical FX is missing, that holding
+    is omitted from `converted_map` with an explanatory note rather than mixing currencies.
+    """
+    converted: Dict[str, pd.Series] = {}
+    fx_applied = False
+    fx_missing_tickers: List[str] = []
+
+    fx_norm: Optional[pd.Series] = None
+    if fx_series_usd_inr is not None and not fx_series_usd_inr.dropna().empty:
+        f = fx_series_usd_inr.dropna().astype(float).sort_index()
+        fx_norm = pd.Series(f.values, index=pd.to_datetime(f.index).tz_localize(None))
+        fx_norm = fx_norm[~fx_norm.index.duplicated(keep="last")]
+
+    for ticker, series in price_series_map.items():
+        if series is None or series.dropna().empty:
+            continue
+        s = series.dropna().astype(float).sort_index()
+        s_norm = pd.Series(s.values, index=pd.to_datetime(s.index).tz_localize(None))
+        s_norm = s_norm[~s_norm.index.duplicated(keep="last")]
+        curr = holding_currencies.get(ticker, "USD")
+
+        if curr == base_currency:
+            converted[ticker] = s_norm
+            continue
+
+        if fx_norm is None:
+            fx_missing_tickers.append(ticker)
+            continue
+
+        # Align FX to holding dates with forward-fill across holidays (and bfill for leading holiday)
+        union_idx = s_norm.index.union(fx_norm.index).sort_values()
+        fx_aligned = fx_norm.reindex(union_idx).ffill().bfill().reindex(s_norm.index)
+        if fx_aligned.isna().all():
+            fx_missing_tickers.append(ticker)
+            continue
+
+        if curr == "USD" and base_currency == "INR":
+            converted[ticker] = (s_norm * fx_aligned).dropna()
+            fx_applied = True
+        elif curr == "INR" and base_currency == "USD":
+            converted[ticker] = (s_norm / fx_aligned).dropna()
+            fx_applied = True
+        else:
+            converted[ticker] = s_norm
+
+    note = ""
+    if fx_applied:
+        note = f"All holding prices converted to {base_currency} using historical daily USD/INR (INR=X), forward-filled across holidays; currency moves are included in returns."
+    if fx_missing_tickers:
+        miss_note = f"Historical USD/INR (INR=X) unavailable for {', '.join(fx_missing_tickers)}; excluded to avoid mixing currencies."
+        note = f"{note} {miss_note}".strip()
+    return converted, fx_applied, note
+
+
 # ── 3. Portfolio Risk Metrics & Correlation Heatmap ───────────────────────────
 
 def compute_portfolio_risk(

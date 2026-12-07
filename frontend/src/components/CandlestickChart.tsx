@@ -9,33 +9,62 @@ import {
 } from 'lightweight-charts';
 import type { IChartApi, Time } from 'lightweight-charts';
 import type { OHLCVBar, IndicatorTimeSeriesPoint } from '../types';
+import type { AdvancedIndicatorsResponse } from '../types/advanced';
 import { useTheme } from '../context/ThemeContext';
-import { Layers } from 'lucide-react';
+import { Layers, Sparkles } from 'lucide-react';
+import {
+  type ChartOverlayPrefs,
+  hasAnyAdvancedOverlay,
+  INDICATOR_TOOLTIPS,
+  loadOverlayPrefs,
+  saveOverlayPrefs,
+} from '../utils/advancedUtils';
 
 interface CandlestickChartProps {
+  ticker?: string;
   bars: OHLCVBar[];
   indicatorSeries?: IndicatorTimeSeriesPoint[];
   selectedRange: string;
   onRangeChange: (range: string) => void;
+  advancedData?: AdvancedIndicatorsResponse;
+  advancedLoading?: boolean;
+  anchorDate?: string;
+  onAnchorDateChange?: (date: string) => void;
+  onAdvancedNeededChange?: (needed: boolean) => void;
 }
 
 export const CandlestickChart: React.FC<CandlestickChartProps> = ({
+  ticker,
   bars,
   indicatorSeries = [],
   selectedRange,
   onRangeChange,
+  advancedData,
+  advancedLoading = false,
+  anchorDate = '',
+  onAnchorDateChange,
+  onAdvancedNeededChange,
 }) => {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const obvContainerRef = useRef<HTMLDivElement>(null);
+  const obvChartRef = useRef<IChartApi | null>(null);
   const { theme } = useTheme();
 
-  // Overlay state toggles
-  const [showSMA20, setShowSMA20] = useState(true);
-  const [showSMA50, setShowSMA50] = useState(false);
-  const [showSMA200, setShowSMA200] = useState(false);
-  const [showEMA20, setShowEMA20] = useState(false);
-  const [showEMA50, setShowEMA50] = useState(false);
-  const [showBollinger, setShowBollinger] = useState(false);
+  // Persisted overlay toggle preferences (localStorage wrapped in try/catch)
+  const [prefs, setPrefs] = useState<ChartOverlayPrefs>(loadOverlayPrefs);
+
+  const togglePref = (key: keyof ChartOverlayPrefs) => {
+    setPrefs((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      saveOverlayPrefs(next);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    onAdvancedNeededChange?.(hasAnyAdvancedOverlay(prefs));
+  }, [prefs, onAdvancedNeededChange]);
 
   // Active hover data
   const [hoverData, setHoverData] = useState<{
@@ -48,7 +77,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   } | null>(null);
 
   const ranges = ['1M', '3M', '6M', '1Y', '5Y', 'Max'];
+  const currencyPrefix = ticker && (ticker.endsWith('.NS') || ticker.endsWith('.BO')) ? '₹' : '$';
 
+  // Main Candlestick + Overlays Chart
   useEffect(() => {
     if (!chartContainerRef.current || bars.length === 0) return;
 
@@ -57,7 +88,6 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     const textColor = isDark ? '#9CA3AF' : '#6B7280';
     const gridColor = isDark ? '#1F2937' : '#F3F4F6';
 
-    // Cleanup previous chart
     if (chartRef.current) {
       chartRef.current.remove();
       chartRef.current = null;
@@ -68,7 +98,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       height: 480,
       layout: {
         background: { type: ColorType.Solid, color: bgColor },
-        textColor: textColor,
+        textColor,
         fontFamily: 'system-ui, -apple-system, sans-serif',
       },
       grid: {
@@ -82,7 +112,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         borderColor: gridColor,
         scaleMargins: {
           top: 0.1,
-          bottom: 0.25, // Leaves room for volume histogram
+          bottom: 0.25,
         },
       },
       timeScale: {
@@ -103,7 +133,6 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       wickDownColor: '#EF4444',
     });
 
-    // Format & sort data strictly ascending by Date
     const formattedCandles = bars
       .slice()
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
@@ -120,17 +149,12 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     // 2. Volume Histogram Series
     const volumeSeries = chart.addSeries(HistogramSeries, {
       color: '#3B82F6',
-      priceFormat: {
-        type: 'volume',
-      },
-      priceScaleId: '', // Overlay scale
+      priceFormat: { type: 'volume' },
+      priceScaleId: '',
     });
 
     volumeSeries.priceScale().applyOptions({
-      scaleMargins: {
-        top: 0.8,
-        bottom: 0,
-      },
+      scaleMargins: { top: 0.8, bottom: 0 },
     });
 
     const formattedVolume = bars
@@ -144,110 +168,169 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
 
     volumeSeries.setData(formattedVolume);
 
-    // 3. Technical Indicator Overlays
+    // 3. Existing Moving Average & Bollinger Overlays
     const indSorted = indicatorSeries
       .slice()
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-    if (showSMA20) {
-      const sma20Series = chart.addSeries(LineSeries, {
-        color: '#06B6D4', // Cyan
-        lineWidth: 2,
-        title: 'SMA 20',
-      });
-      sma20Series.setData(
-        indSorted
-          .filter((p) => p.sma_20 != null)
-          .map((p) => ({ time: p.date as Time, value: p.sma_20! }))
-      );
+    if (prefs.showSMA20) {
+      const s = chart.addSeries(LineSeries, { color: '#06B6D4', lineWidth: 2, title: 'SMA 20' });
+      s.setData(indSorted.filter((p) => p.sma_20 != null).map((p) => ({ time: p.date as Time, value: p.sma_20! })));
+    }
+    if (prefs.showSMA50) {
+      const s = chart.addSeries(LineSeries, { color: '#F97316', lineWidth: 2, title: 'SMA 50' });
+      s.setData(indSorted.filter((p) => p.sma_50 != null).map((p) => ({ time: p.date as Time, value: p.sma_50! })));
+    }
+    if (prefs.showSMA200) {
+      const s = chart.addSeries(LineSeries, { color: '#A855F7', lineWidth: 2, title: 'SMA 200' });
+      s.setData(indSorted.filter((p) => p.sma_200 != null).map((p) => ({ time: p.date as Time, value: p.sma_200! })));
+    }
+    if (prefs.showEMA20) {
+      const s = chart.addSeries(LineSeries, { color: '#14B8A6', lineWidth: 2, title: 'EMA 20' });
+      s.setData(indSorted.filter((p) => p.ema_20 != null).map((p) => ({ time: p.date as Time, value: p.ema_20! })));
+    }
+    if (prefs.showEMA50) {
+      const s = chart.addSeries(LineSeries, { color: '#EAB308', lineWidth: 2, title: 'EMA 50' });
+      s.setData(indSorted.filter((p) => p.ema_50 != null).map((p) => ({ time: p.date as Time, value: p.ema_50! })));
+    }
+    if (prefs.showBollinger) {
+      const bbU = chart.addSeries(LineSeries, { color: 'rgba(59, 130, 246, 0.7)', lineWidth: 1, lineStyle: 2, title: 'BB Upper' });
+      bbU.setData(indSorted.filter((p) => p.bb_upper != null).map((p) => ({ time: p.date as Time, value: p.bb_upper! })));
+      const bbL = chart.addSeries(LineSeries, { color: 'rgba(59, 130, 246, 0.7)', lineWidth: 1, lineStyle: 2, title: 'BB Lower' });
+      bbL.setData(indSorted.filter((p) => p.bb_lower != null).map((p) => ({ time: p.date as Time, value: p.bb_lower! })));
     }
 
-    if (showSMA50) {
-      const sma50Series = chart.addSeries(LineSeries, {
-        color: '#F97316', // Orange
-        lineWidth: 2,
-        title: 'SMA 50',
-      });
-      sma50Series.setData(
-        indSorted
-          .filter((p) => p.sma_50 != null)
-          .map((p) => ({ time: p.date as Time, value: p.sma_50! }))
-      );
+    // 4. Phase 6 Additive Advanced Overlays
+    if (advancedData) {
+      if (prefs.showSupertrend && advancedData.supertrend.series.length > 0) {
+        const stSeries = chart.addSeries(LineSeries, {
+          color: '#10B981',
+          lineWidth: 2,
+          title: `Supertrend (${advancedData.supertrend.atr_period}, ${advancedData.supertrend.multiplier})`,
+        });
+        stSeries.setData(
+          advancedData.supertrend.series
+            .filter((p) => p.value != null)
+            .map((p) => ({
+              time: p.time as Time,
+              value: p.value!,
+              color: p.direction >= 0 ? '#10B981' : '#EF4444',
+            }))
+        );
+      }
+
+      if (prefs.showParabolicSar && advancedData.parabolic_sar.series.length > 0) {
+        const sarSeries = chart.addSeries(LineSeries, {
+          color: '#EC4899',
+          lineVisible: false,
+          pointMarkersVisible: true,
+          pointMarkersRadius: 2,
+          title: 'PSAR',
+        });
+        sarSeries.setData(
+          advancedData.parabolic_sar.series.map((p) => ({
+            time: p.time as Time,
+            value: p.value,
+            color: p.trend >= 0 ? '#10B981' : '#EF4444',
+          }))
+        );
+      }
+
+      if (prefs.showIchimoku && advancedData.ichimoku.series.length > 0) {
+        const ichi = advancedData.ichimoku.series;
+        const tenkanS = chart.addSeries(LineSeries, { color: '#2563EB', lineWidth: 1, title: 'Tenkan (9)' });
+        tenkanS.setData(ichi.filter((p) => p.tenkan_sen != null).map((p) => ({ time: p.time as Time, value: p.tenkan_sen! })));
+
+        const kijunS = chart.addSeries(LineSeries, { color: '#DC2626', lineWidth: 1, title: 'Kijun (26)' });
+        kijunS.setData(ichi.filter((p) => p.kijun_sen != null).map((p) => ({ time: p.time as Time, value: p.kijun_sen! })));
+
+        const spanAS = chart.addSeries(LineSeries, { color: 'rgba(16, 185, 129, 0.85)', lineWidth: 1, lineStyle: 2, title: 'Span A (+26)' });
+        spanAS.setData(ichi.filter((p) => p.senkou_span_a != null).map((p) => ({ time: p.time as Time, value: p.senkou_span_a! })));
+
+        const spanBS = chart.addSeries(LineSeries, { color: 'rgba(249, 115, 22, 0.85)', lineWidth: 1, lineStyle: 2, title: 'Span B (+26)' });
+        spanBS.setData(ichi.filter((p) => p.senkou_span_b != null).map((p) => ({ time: p.time as Time, value: p.senkou_span_b! })));
+
+        const chikouS = chart.addSeries(LineSeries, { color: 'rgba(148, 163, 184, 0.7)', lineWidth: 1, lineStyle: 3, title: 'Chikou (-26)' });
+        chikouS.setData(ichi.filter((p) => p.chikou_span != null).map((p) => ({ time: p.time as Time, value: p.chikou_span! })));
+      }
+
+      if (prefs.showAnchoredVwap && advancedData.vwap.anchored_vwap.length > 0) {
+        const avwapS = chart.addSeries(LineSeries, {
+          color: '#F59E0B',
+          lineWidth: 2,
+          title: `Anchored VWAP (${advancedData.vwap.anchor_date})`,
+        });
+        avwapS.setData(
+          advancedData.vwap.anchored_vwap
+            .filter((p) => p.value != null)
+            .map((p) => ({ time: p.time as Time, value: p.value! }))
+        );
+      }
+
+      if (prefs.showRollingVwap20 && advancedData.vwap.rolling_vwap_20.length > 0) {
+        const r20S = chart.addSeries(LineSeries, {
+          color: '#6366F1',
+          lineWidth: 1,
+          lineStyle: 2,
+          title: 'Rolling 20D VWAP',
+        });
+        r20S.setData(
+          advancedData.vwap.rolling_vwap_20
+            .filter((p) => p.value != null)
+            .map((p) => ({ time: p.time as Time, value: p.value! }))
+        );
+      }
+
+      if (prefs.showRollingVwap50 && advancedData.vwap.rolling_vwap_50.length > 0) {
+        const r50S = chart.addSeries(LineSeries, {
+          color: '#8B5CF6',
+          lineWidth: 1,
+          lineStyle: 2,
+          title: 'Rolling 50D VWAP',
+        });
+        r50S.setData(
+          advancedData.vwap.rolling_vwap_50
+            .filter((p) => p.value != null)
+            .map((p) => ({ time: p.time as Time, value: p.value! }))
+        );
+      }
+
+      if (prefs.showFibonacci && advancedData.fibonacci.available) {
+        advancedData.fibonacci.levels.forEach((lv) => {
+          candleSeries.createPriceLine({
+            price: lv.price,
+            color: '#D97706',
+            lineWidth: 1,
+            lineStyle: 2,
+            axisLabelVisible: true,
+            title: `Fib ${lv.ratio_pct.toFixed(1)}%`,
+          });
+        });
+      }
+
+      if (prefs.showSupportResistance && advancedData.support_resistance.zones.length > 0) {
+        advancedData.support_resistance.zones.forEach((z) => {
+          candleSeries.createPriceLine({
+            price: z.mid_price,
+            color: z.kind === 'support' ? '#059669' : '#E11D48',
+            lineWidth: 1,
+            lineStyle: 1,
+            axisLabelVisible: true,
+            title: `${z.kind === 'support' ? 'S' : 'R'} (${z.touch_count}t · ${z.last_touch_date})`,
+          });
+        });
+      }
     }
 
-    if (showSMA200) {
-      const sma200Series = chart.addSeries(LineSeries, {
-        color: '#A855F7', // Purple
-        lineWidth: 2,
-        title: 'SMA 200',
-      });
-      sma200Series.setData(
-        indSorted
-          .filter((p) => p.sma_200 != null)
-          .map((p) => ({ time: p.date as Time, value: p.sma_200! }))
-      );
-    }
-
-    if (showEMA20) {
-      const ema20Series = chart.addSeries(LineSeries, {
-        color: '#14B8A6', // Teal
-        lineWidth: 2,
-        title: 'EMA 20',
-      });
-      ema20Series.setData(
-        indSorted
-          .filter((p) => p.ema_20 != null)
-          .map((p) => ({ time: p.date as Time, value: p.ema_20! }))
-      );
-    }
-
-    if (showEMA50) {
-      const ema50Series = chart.addSeries(LineSeries, {
-        color: '#EAB308', // Yellow
-        lineWidth: 2,
-        title: 'EMA 50',
-      });
-      ema50Series.setData(
-        indSorted
-          .filter((p) => p.ema_50 != null)
-          .map((p) => ({ time: p.date as Time, value: p.ema_50! }))
-      );
-    }
-
-    if (showBollinger) {
-      const bbUpper = chart.addSeries(LineSeries, {
-        color: 'rgba(59, 130, 246, 0.7)',
-        lineWidth: 1,
-        lineStyle: 2, // Dashed
-        title: 'BB Upper',
-      });
-      bbUpper.setData(
-        indSorted
-          .filter((p) => p.bb_upper != null)
-          .map((p) => ({ time: p.date as Time, value: p.bb_upper! }))
-      );
-
-      const bbLower = chart.addSeries(LineSeries, {
-        color: 'rgba(59, 130, 246, 0.7)',
-        lineWidth: 1,
-        lineStyle: 2, // Dashed
-        title: 'BB Lower',
-      });
-      bbLower.setData(
-        indSorted
-          .filter((p) => p.bb_lower != null)
-          .map((p) => ({ time: p.date as Time, value: p.bb_lower! }))
-      );
-    }
-
-    // Subscribe to crosshair move for tooltip values
     chart.subscribeCrosshairMove((param) => {
       if (!param.time || !param.seriesData) {
         setHoverData(null);
         return;
       }
-      const candleData = param.seriesData.get(candleSeries) as any;
-      const volData = param.seriesData.get(volumeSeries) as any;
+      const candleData = param.seriesData.get(candleSeries) as
+        | { open: number; high: number; low: number; close: number }
+        | undefined;
+      const volData = param.seriesData.get(volumeSeries) as { value: number } | undefined;
 
       if (candleData) {
         setHoverData({
@@ -263,12 +346,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
 
     chart.timeScale().fitContent();
 
-    // Resize observer
     const handleResize = () => {
       if (chartContainerRef.current && chartRef.current) {
-        chartRef.current.applyOptions({
-          width: chartContainerRef.current.clientWidth,
-        });
+        chartRef.current.applyOptions({ width: chartContainerRef.current.clientWidth });
       }
     };
     window.addEventListener('resize', handleResize);
@@ -280,42 +360,114 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         chartRef.current = null;
       }
     };
-  }, [
-    bars,
-    indicatorSeries,
-    theme,
-    showSMA20,
-    showSMA50,
-    showSMA200,
-    showEMA20,
-    showEMA50,
-    showBollinger,
-  ]);
+  }, [bars, indicatorSeries, advancedData, theme, prefs]);
+
+  // Dedicated OBV Sub-Panel when showObv is enabled
+  useEffect(() => {
+    if (!prefs.showObv || !obvContainerRef.current || !advancedData || advancedData.obv.length === 0) {
+      if (obvChartRef.current) {
+        obvChartRef.current.remove();
+        obvChartRef.current = null;
+      }
+      return;
+    }
+
+    const isDark = theme === 'dark';
+    const bgColor = isDark ? '#111827' : '#FFFFFF';
+    const textColor = isDark ? '#9CA3AF' : '#6B7280';
+    const gridColor = isDark ? '#1F2937' : '#F3F4F6';
+
+    if (obvChartRef.current) {
+      obvChartRef.current.remove();
+      obvChartRef.current = null;
+    }
+
+    const obvChart = createChart(obvContainerRef.current, {
+      width: obvContainerRef.current.clientWidth,
+      height: 140,
+      layout: {
+        background: { type: ColorType.Solid, color: bgColor },
+        textColor,
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+      },
+      grid: {
+        vertLines: { color: gridColor },
+        horzLines: { color: gridColor },
+      },
+      rightPriceScale: { borderColor: gridColor },
+      timeScale: { borderColor: gridColor, timeVisible: true, secondsVisible: false },
+    });
+
+    obvChartRef.current = obvChart;
+    const obvSeries = obvChart.addSeries(LineSeries, {
+      color: '#0EA5E9',
+      lineWidth: 2,
+      priceFormat: { type: 'volume' },
+      title: 'OBV',
+    });
+    obvSeries.setData(advancedData.obv.map((p) => ({ time: p.time as Time, value: p.value })));
+    obvChart.timeScale().fitContent();
+
+    const handleResize = () => {
+      if (obvContainerRef.current && obvChartRef.current) {
+        obvChartRef.current.applyOptions({ width: obvContainerRef.current.clientWidth });
+      }
+    };
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      if (obvChartRef.current) {
+        obvChartRef.current.remove();
+        obvChartRef.current = null;
+      }
+    };
+  }, [prefs.showObv, advancedData, theme]);
 
   const latestBar = bars.length > 0 ? bars[bars.length - 1] : null;
+  const firstBarDate = bars.length > 0 ? bars[0].date : '';
+  const lastBarDate = latestBar?.date ?? '';
+
+  const coreButtons: Array<{ key: keyof ChartOverlayPrefs; label: string; dot: string; activeCls: string }> = [
+    { key: 'showSMA20', label: 'SMA 20', dot: 'bg-cyan-500', activeCls: 'bg-cyan-500/10 border-cyan-500/40 text-cyan-600 dark:text-cyan-400' },
+    { key: 'showSMA50', label: 'SMA 50', dot: 'bg-orange-500', activeCls: 'bg-orange-500/10 border-orange-500/40 text-orange-600 dark:text-orange-400' },
+    { key: 'showSMA200', label: 'SMA 200', dot: 'bg-purple-500', activeCls: 'bg-purple-500/10 border-purple-500/40 text-purple-600 dark:text-purple-400' },
+    { key: 'showEMA20', label: 'EMA 20', dot: 'bg-teal-500', activeCls: 'bg-teal-500/10 border-teal-500/40 text-teal-600 dark:text-teal-400' },
+    { key: 'showEMA50', label: 'EMA 50', dot: 'bg-yellow-500', activeCls: 'bg-yellow-500/10 border-yellow-500/40 text-yellow-600 dark:text-yellow-400' },
+    { key: 'showBollinger', label: 'Bollinger', dot: 'bg-blue-500', activeCls: 'bg-blue-500/10 border-blue-500/40 text-blue-600 dark:text-blue-400' },
+  ];
+
+  const advancedButtons: Array<{ key: keyof ChartOverlayPrefs; label: string; dot: string; activeCls: string }> = [
+    { key: 'showSupertrend', label: 'Supertrend', dot: 'bg-emerald-500', activeCls: 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-400' },
+    { key: 'showParabolicSar', label: 'Parabolic SAR', dot: 'bg-pink-500', activeCls: 'bg-pink-500/10 border-pink-500/40 text-pink-600 dark:text-pink-400' },
+    { key: 'showIchimoku', label: 'Ichimoku Cloud', dot: 'bg-indigo-500', activeCls: 'bg-indigo-500/10 border-indigo-500/40 text-indigo-600 dark:text-indigo-400' },
+    { key: 'showObv', label: 'OBV Panel', dot: 'bg-sky-500', activeCls: 'bg-sky-500/10 border-sky-500/40 text-sky-600 dark:text-sky-400' },
+    { key: 'showAnchoredVwap', label: 'Anchored VWAP', dot: 'bg-amber-500', activeCls: 'bg-amber-500/10 border-amber-500/40 text-amber-700 dark:text-amber-400' },
+    { key: 'showRollingVwap20', label: 'Rolling 20D VWAP', dot: 'bg-indigo-400', activeCls: 'bg-indigo-500/10 border-indigo-400/40 text-indigo-600 dark:text-indigo-300' },
+    { key: 'showRollingVwap50', label: 'Rolling 50D VWAP', dot: 'bg-violet-500', activeCls: 'bg-violet-500/10 border-violet-500/40 text-violet-600 dark:text-violet-300' },
+    { key: 'showFibonacci', label: 'Fibonacci', dot: 'bg-amber-600', activeCls: 'bg-amber-600/10 border-amber-600/40 text-amber-700 dark:text-amber-300' },
+    { key: 'showSupportResistance', label: 'S/R Zones (Heuristic)', dot: 'bg-rose-500', activeCls: 'bg-rose-500/10 border-rose-500/40 text-rose-600 dark:text-rose-400' },
+  ];
 
   return (
     <div className="bg-white dark:bg-fintech-card rounded-2xl p-5 border border-slate-200 dark:border-fintech-cardBorder shadow-sm mb-6">
-      
       {/* Top Controls: Range Buttons & Legend */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
-        
-        {/* Active Values or Latest Bar Display */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
           <span className="font-semibold text-slate-700 dark:text-slate-300">
             {hoverData?.time || latestBar?.date || ''}
           </span>
           <span className="text-slate-500">
-            O: <strong className="text-slate-900 dark:text-white">${(hoverData?.open ?? latestBar?.open ?? 0).toFixed(2)}</strong>
+            O: <strong className="text-slate-900 dark:text-white">{currencyPrefix}{(hoverData?.open ?? latestBar?.open ?? 0).toFixed(2)}</strong>
           </span>
           <span className="text-slate-500">
-            H: <strong className="text-slate-900 dark:text-white">${(hoverData?.high ?? latestBar?.high ?? 0).toFixed(2)}</strong>
+            H: <strong className="text-slate-900 dark:text-white">{currencyPrefix}{(hoverData?.high ?? latestBar?.high ?? 0).toFixed(2)}</strong>
           </span>
           <span className="text-slate-500">
-            L: <strong className="text-slate-900 dark:text-white">${(hoverData?.low ?? latestBar?.low ?? 0).toFixed(2)}</strong>
+            L: <strong className="text-slate-900 dark:text-white">{currencyPrefix}{(hoverData?.low ?? latestBar?.low ?? 0).toFixed(2)}</strong>
           </span>
           <span className="text-slate-500">
-            C: <strong className="text-slate-900 dark:text-white">${(hoverData?.close ?? latestBar?.close ?? 0).toFixed(2)}</strong>
+            C: <strong className="text-slate-900 dark:text-white">{currencyPrefix}{(hoverData?.close ?? latestBar?.close ?? 0).toFixed(2)}</strong>
           </span>
           {(hoverData?.volume || latestBar?.volume) && (
             <span className="text-slate-500">
@@ -324,7 +476,6 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           )}
         </div>
 
-        {/* Timeframe Selectors */}
         <div className="flex items-center space-x-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl">
           {ranges.map((r) => (
             <button
@@ -340,91 +491,116 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             </button>
           ))}
         </div>
-
       </div>
 
-      {/* Indicator Overlay Toggle Bar */}
-      <div className="flex flex-wrap items-center gap-2 py-3 text-xs">
+      {/* Core Overlays Row */}
+      <div className="flex flex-wrap items-center gap-2 pt-3 pb-2 text-xs">
         <span className="flex items-center text-slate-400 font-semibold mr-1">
           <Layers className="w-3.5 h-3.5 mr-1" /> Overlays:
         </span>
-
-        <button
-          onClick={() => setShowSMA20(!showSMA20)}
-          className={`px-2.5 py-1 rounded-md font-semibold border transition flex items-center space-x-1.5 ${
-            showSMA20
-              ? 'bg-cyan-500/10 border-cyan-500/40 text-cyan-600 dark:text-cyan-400'
-              : 'border-slate-200 dark:border-slate-800 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-          }`}
-        >
-          <span className="w-2 h-2 rounded-full bg-cyan-500 inline-block" />
-          <span>SMA 20</span>
-        </button>
-
-        <button
-          onClick={() => setShowSMA50(!showSMA50)}
-          className={`px-2.5 py-1 rounded-md font-semibold border transition flex items-center space-x-1.5 ${
-            showSMA50
-              ? 'bg-orange-500/10 border-orange-500/40 text-orange-600 dark:text-orange-400'
-              : 'border-slate-200 dark:border-slate-800 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-          }`}
-        >
-          <span className="w-2 h-2 rounded-full bg-orange-500 inline-block" />
-          <span>SMA 50</span>
-        </button>
-
-        <button
-          onClick={() => setShowSMA200(!showSMA200)}
-          className={`px-2.5 py-1 rounded-md font-semibold border transition flex items-center space-x-1.5 ${
-            showSMA200
-              ? 'bg-purple-500/10 border-purple-500/40 text-purple-600 dark:text-purple-400'
-              : 'border-slate-200 dark:border-slate-800 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-          }`}
-        >
-          <span className="w-2 h-2 rounded-full bg-purple-500 inline-block" />
-          <span>SMA 200</span>
-        </button>
-
-        <button
-          onClick={() => setShowEMA20(!showEMA20)}
-          className={`px-2.5 py-1 rounded-md font-semibold border transition flex items-center space-x-1.5 ${
-            showEMA20
-              ? 'bg-teal-500/10 border-teal-500/40 text-teal-600 dark:text-teal-400'
-              : 'border-slate-200 dark:border-slate-800 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-          }`}
-        >
-          <span className="w-2 h-2 rounded-full bg-teal-500 inline-block" />
-          <span>EMA 20</span>
-        </button>
-
-        <button
-          onClick={() => setShowEMA50(!showEMA50)}
-          className={`px-2.5 py-1 rounded-md font-semibold border transition flex items-center space-x-1.5 ${
-            showEMA50
-              ? 'bg-yellow-500/10 border-yellow-500/40 text-yellow-600 dark:text-yellow-400'
-              : 'border-slate-200 dark:border-slate-800 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-          }`}
-        >
-          <span className="w-2 h-2 rounded-full bg-yellow-500 inline-block" />
-          <span>EMA 50</span>
-        </button>
-
-        <button
-          onClick={() => setShowBollinger(!showBollinger)}
-          className={`px-2.5 py-1 rounded-md font-semibold border transition flex items-center space-x-1.5 ${
-            showBollinger
-              ? 'bg-blue-500/10 border-blue-500/40 text-blue-600 dark:text-blue-400'
-              : 'border-slate-200 dark:border-slate-800 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-          }`}
-        >
-          <span className="w-2 h-2 rounded-full bg-blue-500 inline-block" />
-          <span>Bollinger Bands</span>
-        </button>
+        {coreButtons.map((b) => (
+          <button
+            key={b.key}
+            type="button"
+            title={INDICATOR_TOOLTIPS[b.key]}
+            onClick={() => togglePref(b.key)}
+            className={`px-2.5 py-1 rounded-md font-semibold border transition flex items-center space-x-1.5 ${
+              prefs[b.key]
+                ? b.activeCls
+                : 'border-slate-200 dark:border-slate-800 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${b.dot} inline-block`} />
+            <span>{b.label}</span>
+          </button>
+        ))}
       </div>
+
+      {/* Phase 6 Advanced Overlays Row (with beginner tooltips & persisted state) */}
+      <div className="flex flex-wrap items-center gap-2 pb-3 text-xs">
+        <span className="flex items-center text-slate-400 font-semibold mr-1" title="Additive indicators — hover any toggle for a plain-English explanation">
+          <Sparkles className="w-3.5 h-3.5 mr-1" /> Advanced:
+        </span>
+        {advancedButtons.map((b) => (
+          <button
+            key={b.key}
+            type="button"
+            title={INDICATOR_TOOLTIPS[b.key]}
+            onClick={() => togglePref(b.key)}
+            className={`px-2.5 py-1 rounded-md font-semibold border transition flex items-center space-x-1.5 ${
+              prefs[b.key]
+                ? b.activeCls
+                : 'border-slate-200 dark:border-slate-800 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${b.dot} inline-block`} />
+            <span>{b.label}</span>
+          </button>
+        ))}
+        {advancedLoading && <span className="text-[11px] text-slate-400 animate-pulse">Loading overlays…</span>}
+      </div>
+
+      {/* Contextual captions for active Anchored VWAP / Fibonacci / Heuristic S&R */}
+      {(prefs.showAnchoredVwap || prefs.showRollingVwap20 || prefs.showRollingVwap50 || prefs.showFibonacci || prefs.showSupportResistance) && (
+        <div className="mb-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5">
+          {prefs.showAnchoredVwap && onAnchorDateChange && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-amber-700 dark:text-amber-300">VWAP Anchor Date:</span>
+              <input
+                type="date"
+                value={anchorDate || advancedData?.vwap.anchor_date || firstBarDate}
+                min={firstBarDate}
+                max={lastBarDate}
+                onChange={(e) => onAnchorDateChange(e.target.value)}
+                className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-[11px]"
+              />
+              {anchorDate && (
+                <button
+                  type="button"
+                  onClick={() => onAnchorDateChange('')}
+                  className="text-blue-600 dark:text-blue-400 underline"
+                >
+                  Reset to range start
+                </button>
+              )}
+              <span className="text-slate-400">
+                (Multi-day Anchored/Rolling VWAP — NOT daily-reset intraday VWAP)
+              </span>
+            </div>
+          )}
+          {!prefs.showAnchoredVwap && (prefs.showRollingVwap20 || prefs.showRollingVwap50) && (
+            <div className="text-slate-500">
+              Rolling 20D/50D VWAP uses trailing daily bars (NOT intraday daily-reset VWAP).
+            </div>
+          )}
+          {prefs.showFibonacci && advancedData?.fibonacci.available && (
+            <div>
+              <strong className="text-amber-700 dark:text-amber-300">Fibonacci ({advancedData.fibonacci.direction}):</strong>{' '}
+              Swing Low {currencyPrefix}{advancedData.fibonacci.swing_low_price?.toFixed(2)} ({advancedData.fibonacci.swing_low_date}) &rarr; Swing High {currencyPrefix}{advancedData.fibonacci.swing_high_price?.toFixed(2)} ({advancedData.fibonacci.swing_high_date}) &middot; {advancedData.fibonacci.swing_window_bars}-bar window.
+            </div>
+          )}
+          {prefs.showSupportResistance && advancedData && (
+            <div>
+              <strong className="text-rose-600 dark:text-rose-400">Heuristic Support/Resistance:</strong>{' '}
+              {advancedData.support_resistance.heuristic_note}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Main Candlestick Chart Viewport */}
       <div ref={chartContainerRef} className="w-full h-[480px] rounded-xl overflow-hidden" />
 
+      {/* Optional OBV Sub-Panel */}
+      {prefs.showObv && (
+        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1">
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <span className="font-bold text-sky-600 dark:text-sky-400">On-Balance Volume (OBV)</span>
+            <span>Cumulative volume flow (+ on up closes, &minus; on down closes)</span>
+          </div>
+          <div ref={obvContainerRef} className="w-full h-[140px] rounded-xl overflow-hidden" />
+        </div>
+      )}
     </div>
   );
 };

@@ -1,8 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { Suspense, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getSectorHeatmap } from '../api/phase2';
 import type { SectorHeatmapRow } from '../types/phase2';
 import { RefreshCw, AlertTriangle, Info } from 'lucide-react';
+
+const MarketContextStrip = React.lazy(() =>
+  import('../components/MarketContextStrip').then((m) => ({ default: m.MarketContextStrip }))
+);
 
 const DISCLAIMER =
   'Sector index returns are computed from daily closing prices via yfinance. ' +
@@ -117,6 +121,11 @@ export const SectorsPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Full India & US Market Regime Context Strip */}
+      <Suspense fallback={null}>
+        <MarketContextStrip market="all" />
+      </Suspense>
 
       {/* Disclaimer */}
       <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 text-xs text-amber-700 dark:text-amber-400">

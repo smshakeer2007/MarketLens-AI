@@ -37,6 +37,7 @@ from backend.app.schemas.portfolio_tracker import (
     ExcludedHoldingItem,
     FrontierPoint,
     HoldingAllocationItem,
+    LookbackSensitivityItem,
     OptimizerPortfolioPoint,
     PortfolioAllocationResponse,
     PortfolioExportPayload,
@@ -57,6 +58,8 @@ from backend.app.services.portfolio_math import (
     compute_fifo_lots,
     compute_portfolio_risk,
     compute_xirr,
+    convert_price_series_to_base,
+    lookup_fx_on_date,
     optimize_portfolio_weights,
     parse_broker_csv,
 )
@@ -65,6 +68,7 @@ logger = logging.getLogger(__name__)
 
 _QUOTE_CACHE_TTL = 60.0  # seconds
 _FX_CACHE_TTL = 300.0  # 5 minutes
+_HIST_FX_CACHE_TTL = 3600.0  # 1 hour
 _SECTOR_CACHE_TTL = 86400.0  # 24 hours
 
 PORTFOLIO_DISCLAIMER = (
@@ -79,9 +83,10 @@ XIRR_IMPORT_WARNING = (
 )
 
 OPTIMIZER_WARNING = (
-    "EDUCATIONAL ILLUSTRATION ONLY — NOT INVESTMENT ADVICE. Mean-variance weights are purely historical "
-    "estimates that are highly sensitive to the chosen lookback window, sample noise, and covariance shifts. "
-    "Past return/volatility relationships do not predict future performance."
+    "EDUCATIONAL ILLUSTRATION ONLY — NOT INVESTMENT ADVICE. Minimum-Variance and Maximum-Sharpe weights "
+    "are purely IN-SAMPLE fits to the chosen historical lookback window and change substantially when the "
+    "lookback changes (see the 6M / 1Y / 3Y sensitivity table below). Past return and covariance estimates "
+    "do not predict future performance."
 )
 
 
@@ -175,6 +180,8 @@ class PortfolioTrackerService:
         self._quote_cache: Dict[str, Tuple[float, Tuple[Optional[float], Optional[float]]]] = {}
         # (timestamp_monotonic, rate_float, iso_timestamp)
         self._fx_cache: Optional[Tuple[float, float, str]] = None
+        # {period: (timestamp_monotonic, pd.Series)}
+        self._hist_fx_cache: Dict[str, Tuple[float, pd.Series]] = {}
         # {ticker: (timestamp_monotonic, sector_str)}
         self._sector_cache: Dict[str, Tuple[float, str]] = {}
 
@@ -219,6 +226,59 @@ class PortfolioTrackerService:
             self._fx_cache = (time.monotonic(), rate, iso)
             return rate, iso
         return None
+
+    async def get_historical_usd_inr(self, period: str = "max") -> Optional[pd.Series]:
+        """Returns historical daily USD/INR Close series (`INR=X`), cached for 1 hour."""
+        now = time.monotonic()
+        cached = self._hist_fx_cache.get(period)
+        if cached and (now - cached[0]) < _HIST_FX_CACHE_TTL:
+            return cached[1]
+
+        loop = asyncio.get_event_loop()
+        fetched = await loop.run_in_executor(None, _batch_fetch_history_sync, ["INR=X"], period)
+        series = fetched.get("INR=X")
+        if series is not None and not series.dropna().empty:
+            clean = series.dropna().astype(float)
+            self._hist_fx_cache[period] = (time.monotonic(), clean)
+            return clean
+        return None
+
+    async def _resolve_base_currency(
+        self,
+        db: AsyncSession,
+        requested: Optional[str],
+    ) -> Tuple[str, Dict[str, str]]:
+        """
+        Resolves base currency ("INR" or "USD"):
+        - Uses `requested` if explicitly specified.
+        - Otherwise chooses the currency with the largest current portfolio value
+          (converting USD to INR via live FX so the comparison is apples-to-apples).
+        Also returns {ticker: currency} for all active holdings.
+        """
+        summary = await self.get_summary(db)
+        active = [h for h in summary.holdings if h.quantity > 0]
+        holding_currencies = {h.ticker: h.currency for h in active}
+
+        if requested in ("INR", "USD"):
+            return requested, holding_currencies
+
+        if not active:
+            return "INR", holding_currencies
+
+        totals: Dict[str, float] = {}
+        for h in active:
+            val = h.current_value if h.current_value is not None else h.invested_amount
+            totals[h.currency] = totals.get(h.currency, 0.0) + max(0.0, float(val or 0.0))
+
+        currencies = list(totals.keys())
+        if len(currencies) == 1:
+            return currencies[0], holding_currencies
+
+        inr_val = totals.get("INR", 0.0)
+        usd_val = totals.get("USD", 0.0)
+        fx_res = await self.get_usd_inr_rate()
+        usd_in_inr = usd_val * (fx_res[0] if fx_res else 85.0)
+        return ("INR" if inr_val >= usd_in_inr else "USD"), holding_currencies
 
     async def get_sectors(self, tickers: List[str]) -> Dict[str, str]:
         now = time.monotonic()
@@ -418,6 +478,8 @@ class PortfolioTrackerService:
         holding_rows: List[PortfolioHoldingResponse] = []
         # Collect per-currency aggregates & cashflows
         by_curr_cashflows: Dict[str, List[Tuple[datetime.date, float]]] = {}
+        by_curr_tx_cashflows: Dict[str, List[Tuple[datetime.date, float]]] = {}
+        by_curr_terminal_value: Dict[str, float] = {}
         by_curr_acc: Dict[str, Dict[str, Any]] = {}
 
         for h, txs in pairs:
@@ -439,12 +501,13 @@ class PortfolioTrackerService:
                 day_change_pct = round(((curr_price - prev_close) / prev_close) * 100.0, 2)
 
             # Cash flows for holding XIRR
-            h_cfs: List[Tuple[datetime.date, float]] = []
+            h_tx_cfs: List[Tuple[datetime.date, float]] = []
             for t in txs:
                 if t.tx_type == "buy":
-                    h_cfs.append((t.tx_date, -(t.quantity * t.price + t.fees)))
+                    h_tx_cfs.append((t.tx_date, -(t.quantity * t.price + t.fees)))
                 else:
-                    h_cfs.append((t.tx_date, +(t.quantity * t.price - t.fees)))
+                    h_tx_cfs.append((t.tx_date, +(t.quantity * t.price - t.fees)))
+            h_cfs = list(h_tx_cfs)
             if current_value is not None and current_value > 0:
                 h_cfs.append((today, current_value))
 
@@ -533,6 +596,9 @@ class PortfolioTrackerService:
                 acc["has_day"] = True
 
             by_curr_cashflows.setdefault(h.currency, []).extend(h_cfs)
+            by_curr_tx_cashflows.setdefault(h.currency, []).extend(h_tx_cfs)
+            if current_value is not None and current_value > 0:
+                by_curr_terminal_value[h.currency] = by_curr_terminal_value.get(h.currency, 0.0) + current_value
 
         # Compute per-currency weights & summaries
         totals_by_currency: List[CurrencySummary] = []
@@ -592,14 +658,21 @@ class PortfolioTrackerService:
             else:
                 usd_to_inr, fx_ts = fx_res
 
-                def _convert(amount: float, from_curr: str) -> float:
+                def _convert_with_rate(amount: float, from_curr: str, rate: float) -> float:
                     if from_curr == base_currency:
                         return amount
                     if from_curr == "USD" and base_currency == "INR":
-                        return amount * usd_to_inr
+                        return amount * rate
                     if from_curr == "INR" and base_currency == "USD":
-                        return amount / usd_to_inr
+                        return amount / rate
                     return amount
+
+                def _convert(amount: float, from_curr: str) -> float:
+                    return _convert_with_rate(amount, from_curr, usd_to_inr)
+
+                hist_fx: Optional[pd.Series] = None
+                if need_fx:
+                    hist_fx = await self.get_historical_usd_inr(period="max")
 
                 comb_inv = 0.0
                 comb_val = 0.0
@@ -611,6 +684,7 @@ class PortfolioTrackerService:
                 comb_est = False
                 comb_count = 0
                 comb_cfs: List[Tuple[datetime.date, float]] = []
+                xirr_is_approximate = False
 
                 for curr, acc in by_curr_acc.items():
                     comb_count += acc["holdings_count"]
@@ -626,8 +700,23 @@ class PortfolioTrackerService:
                         comb_day += _convert(acc["day_change"], curr)
                         comb_prev += _convert(acc["prev_value_for_day"], curr)
                         comb_has_day = True
-                    for d, cf in by_curr_cashflows.get(curr, []):
-                        comb_cfs.append((d, _convert(cf, curr)))
+
+                    # Convert each dated past cash flow at the historical USD/INR rate of that date
+                    for d, cf in by_curr_tx_cashflows.get(curr, []):
+                        if curr == base_currency:
+                            comb_cfs.append((d, cf))
+                        else:
+                            fx_on_date = lookup_fx_on_date(hist_fx, d)
+                            if fx_on_date is not None:
+                                comb_cfs.append((d, _convert_with_rate(cf, curr, fx_on_date)))
+                            else:
+                                comb_cfs.append((d, _convert(cf, curr)))
+                                xirr_is_approximate = True
+
+                    # Final terminal value uses today's live FX rate
+                    term_val = by_curr_terminal_value.get(curr, 0.0)
+                    if term_val > 0:
+                        comb_cfs.append((today, _convert(term_val, curr)))
 
                 # Update holding weights relative to combined portfolio when combined view requested
                 if not comb_missing and comb_val > 0:
@@ -640,6 +729,9 @@ class PortfolioTrackerService:
                 c_unr = round(c_val_out - c_inv_out, 2) if c_val_out is not None else None
                 c_unr_pct = round((c_unr / c_inv_out) * 100.0, 2) if (c_unr is not None and c_inv_out > 0) else None
                 c_xirr, c_xirr_note = compute_xirr(comb_cfs)
+                if xirr_is_approximate:
+                    approx_msg = "Approximate (uses current FX for past flows)."
+                    c_xirr_note = f"{c_xirr_note} {approx_msg}".strip() if c_xirr_note else approx_msg
                 if comb_est:
                     extra = "Includes CSV-imported rows without real purchase dates; XIRR is unreliable."
                     c_xirr_note = f"{c_xirr_note} {extra}".strip() if c_xirr_note else extra
@@ -663,6 +755,7 @@ class PortfolioTrackerService:
                     day_change_pct=round((comb_day / comb_prev) * 100.0, 2) if (comb_has_day and comb_prev > 0) else None,
                     xirr_pct=c_xirr,
                     xirr_note=c_xirr_note,
+                    xirr_is_approximate=xirr_is_approximate,
                     has_estimated_dates=comb_est,
                     fx_pair="USD/INR",
                     fx_rate=display_rate,
@@ -749,16 +842,26 @@ class PortfolioTrackerService:
         self,
         db: AsyncSession,
         lookback: str = "1y",
+        base_currency: Optional[str] = None,
     ) -> PortfolioRiskResponse:
         if lookback not in ("6mo", "1y", "3y"):
             raise ValueError("lookback must be one of '6mo', '1y', '3y'.")
+        if base_currency is not None and base_currency not in ("INR", "USD"):
+            raise ValueError("base_currency must be 'INR' or 'USD'.")
 
-        alloc = await self.get_allocation(db)
+        resolved_base, holding_currencies = await self._resolve_base_currency(db, base_currency)
+        benchmark = "^NSEI" if resolved_base == "INR" else "SPY"
+        rf = settings.RISK_FREE_RATE_INDIA if resolved_base == "INR" else settings.RISK_FREE_RATE_US
+
+        alloc = await self.get_allocation(db, base_currency=resolved_base)
         if not alloc.by_holding:
             return PortfolioRiskResponse(
                 lookback=lookback,
-                benchmark="^NSEI",
-                risk_free_rate_pct=round(settings.RISK_FREE_RATE_INDIA * 100.0, 2),
+                base_currency=resolved_base,
+                fx_applied=False,
+                fx_note="",
+                benchmark=benchmark,
+                risk_free_rate_pct=round(rf * 100.0, 2),
                 included_tickers=[],
                 excluded_holdings=[],
                 data_points=0,
@@ -768,17 +871,30 @@ class PortfolioTrackerService:
             )
 
         weights = {item.ticker: item.weight_pct / 100.0 for item in alloc.by_holding}
-        indian_weight = sum(w for t, w in weights.items() if infer_ticker_currency(t) == "INR")
-        benchmark = "^NSEI" if indian_weight >= 0.5 else "SPY"
-        rf = settings.RISK_FREE_RATE_INDIA if benchmark == "^NSEI" else settings.RISK_FREE_RATE_US
+        eff_currencies = {
+            t: holding_currencies.get(t, infer_ticker_currency(t)) for t in weights
+        }
+        needs_fx = any(c != resolved_base for c in eff_currencies.values())
 
-        all_tickers = list(weights.keys()) + [benchmark]
+        download_tickers = list(weights.keys()) + [benchmark]
+        if needs_fx and "INR=X" not in download_tickers:
+            download_tickers.append("INR=X")
+
         loop = asyncio.get_event_loop()
-        series_map = await loop.run_in_executor(None, _batch_fetch_history_sync, all_tickers, lookback)
+        series_map = await loop.run_in_executor(None, _batch_fetch_history_sync, download_tickers, lookback)
         bench_series = series_map.get(benchmark)
+        fx_series = series_map.get("INR=X") if needs_fx else None
+
+        holding_raw = {t: series_map[t] for t in weights if t in series_map}
+        converted_map, fx_applied, fx_note = convert_price_series_to_base(
+            price_series_map=holding_raw,
+            holding_currencies=eff_currencies,
+            fx_series_usd_inr=fx_series,
+            base_currency=resolved_base,
+        )
 
         risk = compute_portfolio_risk(
-            price_series_map=series_map,
+            price_series_map=converted_map,
             weights=weights,
             benchmark_series=bench_series,
             risk_free_rate=rf,
@@ -787,6 +903,9 @@ class PortfolioTrackerService:
 
         return PortfolioRiskResponse(
             lookback=lookback,
+            base_currency=resolved_base,
+            fx_applied=fx_applied,
+            fx_note=fx_note,
             benchmark=benchmark,
             risk_free_rate_pct=round(rf * 100.0, 2),
             included_tickers=risk["included_tickers"],
@@ -801,8 +920,9 @@ class PortfolioTrackerService:
             var_99_1d_pct=risk["var_99_1d_pct"],
             correlation_matrix=risk["correlation_matrix"],
             methodology_note=(
-                "Risk metrics and correlations apply your CURRENT portfolio weights to historical daily prices "
-                f"over the selected {lookback} lookback — NOT your portfolio's actual past transaction-weighted performance."
+                f"Risk metrics and correlations apply your CURRENT portfolio weights to historical daily prices "
+                f"converted into {resolved_base} over the selected {lookback} lookback (benchmark: {benchmark}, "
+                f"risk-free rate: {rf * 100.0:.2f}%) — NOT your portfolio's actual past transaction-weighted performance."
             ),
             note=risk["note"],
             disclaimer=PORTFOLIO_DISCLAIMER,
@@ -810,55 +930,138 @@ class PortfolioTrackerService:
 
     # ── Educational Optimizer ─────────────────────────────────────────────────
 
+    @staticmethod
+    def _slice_price_df_for_lookback(df: pd.DataFrame, window: str) -> pd.DataFrame:
+        if df.empty:
+            return df
+        max_dt = df.index.max()
+        if window == "6mo":
+            cutoff = max_dt - pd.DateOffset(months=6)
+            return df.loc[df.index >= cutoff]
+        if window == "1y":
+            cutoff = max_dt - pd.DateOffset(years=1)
+            return df.loc[df.index >= cutoff]
+        return df
+
     async def get_optimization(
         self,
         db: AsyncSession,
         lookback: str = "1y",
         max_weight: float = 0.30,
+        base_currency: Optional[str] = None,
     ) -> PortfolioOptimizeResponse:
         if lookback not in ("6mo", "1y", "3y"):
             raise ValueError("lookback must be one of '6mo', '1y', '3y'.")
         if not (0.05 <= max_weight <= 1.0):
             raise ValueError("max_weight must be between 0.05 (5%) and 1.0 (100%).")
+        if base_currency is not None and base_currency not in ("INR", "USD"):
+            raise ValueError("base_currency must be 'INR' or 'USD'.")
 
-        alloc = await self.get_allocation(db)
+        resolved_base, holding_currencies = await self._resolve_base_currency(db, base_currency)
+        rf = settings.RISK_FREE_RATE_INDIA if resolved_base == "INR" else settings.RISK_FREE_RATE_US
+
+        alloc = await self.get_allocation(db, base_currency=resolved_base)
         weights = {item.ticker: item.weight_pct / 100.0 for item in alloc.by_holding}
         if len(weights) < 3:
             raise ValueError(
                 f"Portfolio optimizer requires at least 3 active holdings (currently {len(weights)})."
             )
 
-        indian_weight = sum(w for t, w in weights.items() if infer_ticker_currency(t) == "INR")
-        rf = settings.RISK_FREE_RATE_INDIA if indian_weight >= 0.5 else settings.RISK_FREE_RATE_US
+        eff_currencies = {
+            t: holding_currencies.get(t, infer_ticker_currency(t)) for t in weights
+        }
+        needs_fx = any(c != resolved_base for c in eff_currencies.values())
+        download_tickers = list(weights.keys()) + (["INR=X"] if needs_fx else [])
 
+        # Fetch 3y once so we can compute the selected lookback AND 6M/1Y/3Y sensitivity side by side
         loop = asyncio.get_event_loop()
-        series_map = await loop.run_in_executor(None, _batch_fetch_history_sync, list(weights.keys()), lookback)
+        series_map = await loop.run_in_executor(None, _batch_fetch_history_sync, download_tickers, "3y")
+        fx_series = series_map.get("INR=X") if needs_fx else None
+
+        holding_raw = {t: series_map[t] for t in weights if t in series_map}
+        converted_map, fx_applied, fx_note = convert_price_series_to_base(
+            price_series_map=holding_raw,
+            holding_currencies=eff_currencies,
+            fx_series_usd_inr=fx_series,
+            base_currency=resolved_base,
+        )
 
         excluded: List[ExcludedHoldingItem] = []
         valid_series: Dict[str, pd.Series] = {}
         min_days = 60
         for t in weights:
-            s = series_map.get(t)
+            s = converted_map.get(t)
             if s is None or len(s.dropna()) < min_days:
                 cnt = 0 if s is None else len(s.dropna())
-                excluded.append(ExcludedHoldingItem(
-                    ticker=t,
-                    reason=f"Only {cnt} trading days available (minimum {min_days} required for optimization)",
-                ))
+                reason = (
+                    f"Historical USD/INR (INR=X) unavailable to convert {t} to {resolved_base}"
+                    if (t in holding_raw and s is None and needs_fx)
+                    else f"Only {cnt} trading days available (minimum {min_days} required for optimization)"
+                )
+                excluded.append(ExcludedHoldingItem(ticker=t, reason=reason))
             else:
                 valid_series[t] = s.dropna()
 
-        price_df = pd.DataFrame(valid_series).dropna()
+        full_price_df = pd.DataFrame(valid_series).dropna()
+        target_df = self._slice_price_df_for_lookback(full_price_df, lookback)
         opt = optimize_portfolio_weights(
-            price_df=price_df,
+            price_df=target_df,
             current_weights=weights,
             risk_free_rate=rf,
             max_weight=max_weight,
             min_days=min_days,
         )
 
+        # Compute side-by-side 6M / 1Y / 3Y lookback sensitivity
+        sensitivity: List[LookbackSensitivityItem] = []
+        for win in ("6mo", "1y", "3y"):
+            if win == lookback:
+                sensitivity.append(
+                    LookbackSensitivityItem(
+                        lookback=win,
+                        available=True,
+                        data_points=opt["data_points"],
+                        min_variance_weights=opt["min_variance"]["weights"],
+                        max_sharpe_weights=opt["max_sharpe"]["weights"],
+                        note="",
+                    )
+                )
+            else:
+                win_df = self._slice_price_df_for_lookback(full_price_df, win)
+                try:
+                    w_opt = optimize_portfolio_weights(
+                        price_df=win_df,
+                        current_weights=weights,
+                        risk_free_rate=rf,
+                        max_weight=max_weight,
+                        min_days=min_days,
+                        frontier_points=2,
+                    )
+                    sensitivity.append(
+                        LookbackSensitivityItem(
+                            lookback=win,
+                            available=True,
+                            data_points=w_opt["data_points"],
+                            min_variance_weights=w_opt["min_variance"]["weights"],
+                            max_sharpe_weights=w_opt["max_sharpe"]["weights"],
+                            note="",
+                        )
+                    )
+                except ValueError as exc:
+                    sensitivity.append(
+                        LookbackSensitivityItem(
+                            lookback=win,
+                            available=False,
+                            data_points=max(0, len(win_df) - 1),
+                            note=str(exc),
+                        )
+                    )
+
         return PortfolioOptimizeResponse(
             lookback=lookback,
+            base_currency=resolved_base,
+            fx_applied=fx_applied,
+            fx_note=fx_note,
             tickers=opt["tickers"],
             excluded_holdings=excluded,
             data_points=opt["data_points"],
@@ -869,6 +1072,7 @@ class PortfolioTrackerService:
             min_variance=OptimizerPortfolioPoint(**opt["min_variance"]),
             max_sharpe=OptimizerPortfolioPoint(**opt["max_sharpe"]),
             efficient_frontier=[FrontierPoint(**p) for p in opt["efficient_frontier"]],
+            lookback_sensitivity=sensitivity,
             warning=OPTIMIZER_WARNING,
             disclaimer=PORTFOLIO_DISCLAIMER,
         )
@@ -1003,6 +1207,11 @@ class PortfolioTrackerService:
                 ])
 
         if req.mode == "replace":
+            if not req.confirm_replace:
+                raise ValueError(
+                    "Replace mode permanently deletes all existing holdings and transactions. "
+                    "Set confirm_replace=true after backing up your portfolio."
+                )
             await db.execute(delete(PortfolioTransaction))
             await db.execute(delete(PortfolioHolding))
             await db.flush()

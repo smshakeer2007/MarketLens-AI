@@ -77,11 +77,14 @@ async def delete_portfolio_holding(holding_id: int, db: AsyncSession = Depends(g
 @router.get("/risk", response_model=PortfolioRiskResponse)
 async def get_portfolio_risk(
     lookback: Literal["6mo", "1y", "3y"] = Query("1y"),
+    base_currency: Optional[Literal["INR", "USD"]] = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    """Computes current-weight historical risk metrics, 95%/99% VaR, and correlation heatmap."""
+    """Computes current-weight historical risk metrics in a single FX-converted base currency."""
     try:
-        return await portfolio_tracker_service.get_risk(db, lookback=lookback)
+        return await portfolio_tracker_service.get_risk(
+            db, lookback=lookback, base_currency=base_currency
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -106,12 +109,13 @@ async def get_portfolio_allocation(
 async def optimize_portfolio(
     lookback: Literal["6mo", "1y", "3y"] = Query("1y"),
     max_weight: float = Query(0.30, ge=0.05, le=1.0),
+    base_currency: Optional[Literal["INR", "USD"]] = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    """Educational long-only min-variance, max-Sharpe, and efficient frontier calculation."""
+    """Educational long-only min-variance, max-Sharpe, efficient frontier & 6M/1Y/3Y sensitivity."""
     try:
         return await portfolio_tracker_service.get_optimization(
-            db, lookback=lookback, max_weight=max_weight
+            db, lookback=lookback, max_weight=max_weight, base_currency=base_currency
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

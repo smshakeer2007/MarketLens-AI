@@ -42,10 +42,14 @@ export const deletePortfolioHolding = async (holdingId: number): Promise<{ delet
 };
 
 export const getPortfolioRisk = async (
-  lookback: '6mo' | '1y' | '3y' = '1y'
+  lookback: '6mo' | '1y' | '3y' = '1y',
+  baseCurrency?: CurrencyCode | null
 ): Promise<PortfolioRiskResponse> => {
   const { data } = await apiClient.get<PortfolioRiskResponse>('/portfolio/risk', {
-    params: { lookback },
+    params: {
+      lookback,
+      ...(baseCurrency ? { base_currency: baseCurrency } : {}),
+    },
   });
   return data;
 };
@@ -67,10 +71,15 @@ export const getPortfolioAllocation = async (
 
 export const getPortfolioOptimize = async (
   lookback: '6mo' | '1y' | '3y' = '1y',
-  maxWeight = 0.3
+  maxWeight = 0.3,
+  baseCurrency?: CurrencyCode | null
 ): Promise<PortfolioOptimizeResponse> => {
   const { data } = await apiClient.get<PortfolioOptimizeResponse>('/portfolio/optimize', {
-    params: { lookback, max_weight: maxWeight },
+    params: {
+      lookback,
+      max_weight: maxWeight,
+      ...(baseCurrency ? { base_currency: baseCurrency } : {}),
+    },
   });
   return data;
 };
@@ -108,11 +117,13 @@ export const exportPortfolioBackup = async (): Promise<PortfolioExportPayload> =
 
 export const importPortfolioBackup = async (
   mode: 'replace' | 'merge',
-  holdings: BackupHolding[]
+  holdings: BackupHolding[],
+  confirmReplace = false
 ): Promise<PortfolioImportResponse> => {
   const { data } = await apiClient.post<PortfolioImportResponse>('/portfolio/import', {
     mode,
     holdings,
+    confirm_replace: confirmReplace,
   });
   return data;
 };

@@ -95,6 +95,7 @@ const PortfolioContent: React.FC = () => {
 
   // Risk & Allocation controls
   const [riskLookback, setRiskLookback] = useState<'6mo' | '1y' | '3y'>('1y');
+  const [analyticsBaseCurrency, setAnalyticsBaseCurrency] = useState<CurrencyCode | ''>('');
   const [stockThreshold, setStockThreshold] = useState<number>(25);
   const [sectorThreshold, setSectorThreshold] = useState<number>(40);
 
@@ -116,6 +117,8 @@ const PortfolioContent: React.FC = () => {
   // Backup Import/Export state
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [backupMode, setBackupMode] = useState<'merge' | 'replace'>('merge');
+  const [pendingReplaceHoldings, setPendingReplaceHoldings] = useState<BackupHolding[] | null>(null);
+  const [replaceInFlight, setReplaceInFlight] = useState<boolean>(false);
 
   useEffect(() => {
     if (prefillTicker) {
@@ -159,8 +162,8 @@ const PortfolioContent: React.FC = () => {
   });
 
   const { data: risk, isLoading: riskLoading } = useQuery({
-    queryKey: ['portfolioRisk', riskLookback],
-    queryFn: () => getPortfolioRisk(riskLookback),
+    queryKey: ['portfolioRisk', riskLookback, analyticsBaseCurrency],
+    queryFn: () => getPortfolioRisk(riskLookback, analyticsBaseCurrency || null),
     enabled: activeTab === 'risk_allocation' && (summary?.holdings.length ?? 0) > 0,
     retry: false,
   });
@@ -170,8 +173,8 @@ const PortfolioContent: React.FC = () => {
     isLoading: optLoading,
     error: optError,
   } = useQuery({
-    queryKey: ['portfolioOptimize', optLookback, optMaxWeight],
-    queryFn: () => getPortfolioOptimize(optLookback, optMaxWeight / 100),
+    queryKey: ['portfolioOptimize', optLookback, optMaxWeight, analyticsBaseCurrency],
+    queryFn: () => getPortfolioOptimize(optLookback, optMaxWeight / 100, analyticsBaseCurrency || null),
     enabled: activeTab === 'optimizer' && (summary?.holdings.length ?? 0) >= 3,
     retry: false,
   });
@@ -315,7 +318,12 @@ const PortfolioContent: React.FC = () => {
         setBackupMsg('Invalid backup JSON: missing holdings array.');
         return;
       }
-      const res = await importPortfolioBackup(backupMode, parsed.holdings);
+      if (backupMode === 'replace') {
+        // Require explicit destructive confirmation with counts & backup download option
+        setPendingReplaceHoldings(parsed.holdings);
+        return;
+      }
+      const res = await importPortfolioBackup('merge', parsed.holdings, false);
       invalidateAll();
       setBackupMsg(
         `Backup restored (${res.mode}): ${res.holdings_processed} holdings, ${res.transactions_imported} transaction(s) imported, ${res.duplicates_skipped} duplicate(s) skipped.`
@@ -327,6 +335,29 @@ const PortfolioContent: React.FC = () => {
       e.target.value = '';
     }
   };
+
+  const handleConfirmReplaceImport = async () => {
+    if (!pendingReplaceHoldings) return;
+    setReplaceInFlight(true);
+    try {
+      const res = await importPortfolioBackup('replace', pendingReplaceHoldings, true);
+      invalidateAll();
+      setPendingReplaceHoldings(null);
+      setBackupMsg(
+        `Backup restored (replace): ${res.holdings_processed} holdings, ${res.transactions_imported} transaction(s) imported.`
+      );
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      setBackupMsg(detail || 'Failed to replace portfolio from JSON backup.');
+    } finally {
+      setReplaceInFlight(false);
+    }
+  };
+
+  const totalExistingTxCount = useMemo(
+    () => (summary?.holdings ?? []).reduce((acc, h) => acc + h.transactions.length, 0),
+    [summary]
+  );
 
   const handleCsvFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -428,6 +459,56 @@ const PortfolioContent: React.FC = () => {
         </div>
       )}
 
+      {/* Destructive Replace Confirmation Dialog */}
+      {pendingReplaceHoldings && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-fintech-card border border-rose-300 dark:border-rose-800 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-6 h-6 text-rose-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Confirm Destructive Replace Import
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Replace mode will permanently delete{' '}
+                  <strong>{summary?.holdings.length ?? 0} existing holding(s)</strong> and{' '}
+                  <strong>{totalExistingTxCount} transaction(s)</strong> from your portfolio, and replace them with{' '}
+                  <strong>{pendingReplaceHoldings.length} holding(s)</strong> from the uploaded JSON file.
+                </p>
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-600 dark:text-slate-300">Save your current portfolio first:</span>
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" /> Download Backup JSON
+              </button>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={replaceInFlight}
+                onClick={() => setPendingReplaceHoldings(null)}
+                className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={replaceInFlight}
+                onClick={handleConfirmReplaceImport}
+                className="px-3.5 py-2 text-xs font-bold rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white"
+              >
+                {replaceInFlight ? 'Replacing…' : 'Confirm Replace & Delete Existing'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 dark:border-fintech-cardBorder overflow-x-auto pb-px">
         {[
@@ -518,6 +599,11 @@ const PortfolioContent: React.FC = () => {
                       <div className="text-sm font-bold" title={summary.combined.xirr_note}>
                         {summary.combined.xirr_pct !== null ? `${summary.combined.xirr_pct.toFixed(2)}%` : 'N/A'}
                       </div>
+                      {summary.combined.xirr_is_approximate && (
+                        <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+                          Approximate (uses current FX for past flows)
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -924,22 +1010,36 @@ const PortfolioContent: React.FC = () => {
                   </label>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-slate-600 dark:text-slate-300">Risk Lookback:</span>
-                  {(['6mo', '1y', '3y'] as const).map((lb) => (
-                    <button
-                      key={lb}
-                      type="button"
-                      onClick={() => setRiskLookback(lb)}
-                      className={`px-2.5 py-1 rounded font-bold uppercase ${
-                        riskLookback === lb
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                      }`}
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">Base Currency:</span>
+                    <select
+                      value={analyticsBaseCurrency}
+                      onChange={(e) => setAnalyticsBaseCurrency(e.target.value as CurrencyCode | '')}
+                      className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-semibold"
                     >
-                      {lb}
-                    </button>
-                  ))}
+                      <option value="">Auto (largest currency)</option>
+                      <option value="INR">INR (vs NIFTY 50)</option>
+                      <option value="USD">USD (vs SPY)</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">Risk Lookback:</span>
+                    {(['6mo', '1y', '3y'] as const).map((lb) => (
+                      <button
+                        key={lb}
+                        type="button"
+                        onClick={() => setRiskLookback(lb)}
+                        className={`px-2.5 py-1 rounded font-bold uppercase ${
+                          riskLookback === lb
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {lb}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -1011,10 +1111,18 @@ const PortfolioContent: React.FC = () => {
                 <div className="rounded-xl border border-slate-200 dark:border-fintech-cardBorder bg-white dark:bg-fintech-card p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Portfolio Risk Profile ({risk.lookback.toUpperCase()} vs {risk.benchmark}, R<sub>f</sub> = {risk.risk_free_rate_pct}%)
+                      Portfolio Risk Profile ({risk.lookback.toUpperCase()} &middot; Base: {risk.base_currency} &middot; Benchmark: {risk.benchmark} &middot; R<sub>f</sub> = {risk.risk_free_rate_pct}%)
                     </h3>
-                    <span className="text-[11px] text-slate-400">{risk.data_points} aligned trading days</span>
+                    <span className="text-[11px] text-slate-400">
+                      {risk.data_points} aligned trading days &middot; Included: {risk.included_tickers.join(', ') || 'None'}
+                    </span>
                   </div>
+
+                  {risk.fx_note && (
+                    <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-[11px] text-blue-800 dark:text-blue-200">
+                      {risk.fx_note}
+                    </div>
+                  )}
 
                   <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 flex items-start gap-2">
                     <Info className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
@@ -1295,26 +1403,42 @@ const PortfolioContent: React.FC = () => {
               <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
                 <AlertTriangle className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
                 <div>
-                  <strong>Educational Mean-Variance Illustration — NOT Investment Advice:</strong>{' '}
-                  Historical expected returns and covariances are extremely sensitive to the selected lookback window and estimation noise. Do not treat optimized weights as trade recommendations.
+                  <strong>Educational In-Sample Fit — NOT Investment Advice:</strong>{' '}
+                  Minimum-Variance and Maximum-Sharpe weights are <strong>in-sample fits to the chosen historical lookback</strong>{' '}
+                  and change substantially when the lookback window changes (see the 6M / 1Y / 3Y sensitivity table below).
+                  Do not treat optimized weights as trade recommendations.
                 </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 dark:border-fintech-cardBorder bg-white dark:bg-fintech-card p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold">Lookback:</span>
-                  {(['6mo', '1y', '3y'] as const).map((lb) => (
-                    <button
-                      key={lb}
-                      type="button"
-                      onClick={() => setOptLookback(lb)}
-                      className={`px-2.5 py-1 rounded font-bold uppercase ${
-                        optLookback === lb ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
-                      }`}
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold">Base Currency:</span>
+                    <select
+                      value={analyticsBaseCurrency}
+                      onChange={(e) => setAnalyticsBaseCurrency(e.target.value as CurrencyCode | '')}
+                      className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-semibold"
                     >
-                      {lb}
-                    </button>
-                  ))}
+                      <option value="">Auto (largest currency)</option>
+                      <option value="INR">INR</option>
+                      <option value="USD">USD</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold">Lookback:</span>
+                    {(['6mo', '1y', '3y'] as const).map((lb) => (
+                      <button
+                        key={lb}
+                        type="button"
+                        onClick={() => setOptLookback(lb)}
+                        className={`px-2.5 py-1 rounded font-bold uppercase ${
+                          optLookback === lb ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
+                        }`}
+                      >
+                        {lb}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <label className="flex items-center gap-2">
                   <span className="font-semibold">Max Weight per Stock:</span>
@@ -1344,89 +1468,156 @@ const PortfolioContent: React.FC = () => {
                     'Could not compute optimization for current holdings.'}
                 </div>
               ) : optData ? (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* Efficient Frontier Chart */}
-                  <div className="rounded-xl border border-slate-200 dark:border-fintech-cardBorder bg-white dark:bg-fintech-card p-4 space-y-2">
-                    <h3 className="text-sm font-bold">
-                      Historical Efficient Frontier ({optData.data_points} trading days, cap {optData.max_weight_pct}%)
-                    </h3>
-                    {optData.cap_adjusted_note && (
-                      <p className="text-[11px] text-amber-600">{optData.cap_adjusted_note}</p>
-                    )}
-                    <div className="h-72">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <ScatterChart margin={{ top: 10, right: 20, bottom: 10, left: 0 }}>
-                          <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
-                          <XAxis
-                            type="number"
-                            dataKey="volatility_pct"
-                            name="Volatility"
-                            unit="%"
-                            tick={{ fontSize: 11 }}
-                          />
-                          <YAxis
-                            type="number"
-                            dataKey="expected_return_pct"
-                            name="Return"
-                            unit="%"
-                            tick={{ fontSize: 11 }}
-                          />
-                          <Tooltip cursor={{ strokeDasharray: '3 3' }} />
-                          <Legend wrapperStyle={{ fontSize: 11 }} />
-                          <Scatter name="Efficient Frontier" data={optData.efficient_frontier} fill="#64748b" line />
-                          <Scatter name="Current Portfolio" data={[optData.current_portfolio]} fill="#ef4444" />
-                          <Scatter name="Min Variance" data={[optData.min_variance]} fill="#2563eb" />
-                          <Scatter name="Max Sharpe" data={[optData.max_sharpe]} fill="#10b981" />
-                        </ScatterChart>
-                      </ResponsiveContainer>
+                <div className="space-y-6">
+                  {optData.fx_note && (
+                    <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-[11px] text-blue-800 dark:text-blue-200">
+                      Base: <strong>{optData.base_currency}</strong> &middot; R<sub>f</sub> = {optData.risk_free_rate_pct}% &middot; {optData.fx_note}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    {/* Efficient Frontier Chart */}
+                    <div className="rounded-xl border border-slate-200 dark:border-fintech-cardBorder bg-white dark:bg-fintech-card p-4 space-y-2">
+                      <h3 className="text-sm font-bold">
+                        In-Sample Efficient Frontier ({optData.lookback.toUpperCase()}, {optData.base_currency}, {optData.data_points} days, cap {optData.max_weight_pct}%)
+                      </h3>
+                      {optData.cap_adjusted_note && (
+                        <p className="text-[11px] text-amber-600">{optData.cap_adjusted_note}</p>
+                      )}
+                      <div className="h-72">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <ScatterChart margin={{ top: 10, right: 20, bottom: 10, left: 0 }}>
+                            <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
+                            <XAxis
+                              type="number"
+                              dataKey="volatility_pct"
+                              name="Volatility"
+                              unit="%"
+                              tick={{ fontSize: 11 }}
+                            />
+                            <YAxis
+                              type="number"
+                              dataKey="expected_return_pct"
+                              name="Return"
+                              unit="%"
+                              tick={{ fontSize: 11 }}
+                            />
+                            <Tooltip cursor={{ strokeDasharray: '3 3' }} />
+                            <Legend wrapperStyle={{ fontSize: 11 }} />
+                            <Scatter name="Efficient Frontier" data={optData.efficient_frontier} fill="#64748b" line />
+                            <Scatter name="Current Portfolio" data={[optData.current_portfolio]} fill="#ef4444" />
+                            <Scatter name="Min Variance (in-sample)" data={[optData.min_variance]} fill="#2563eb" />
+                            <Scatter name="Max Sharpe (in-sample)" data={[optData.max_sharpe]} fill="#10b981" />
+                          </ScatterChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+
+                    {/* Weights Comparison Table */}
+                    <div className="rounded-xl border border-slate-200 dark:border-fintech-cardBorder bg-white dark:bg-fintech-card p-4 space-y-3">
+                      <h3 className="text-sm font-bold">In-Sample Weight Fit ({optData.lookback.toUpperCase()} Lookback, %)</h3>
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                            <th className="py-1.5 text-left">Ticker</th>
+                            <th className="py-1.5 text-right">Current</th>
+                            <th className="py-1.5 text-right">Min Variance (in-sample)</th>
+                            <th className="py-1.5 text-right">Max Sharpe (in-sample)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {optData.tickers.map((t) => (
+                            <tr key={t} className="border-b border-slate-100 dark:border-slate-800/60 font-mono">
+                              <td className="py-1.5 font-bold">{t}</td>
+                              <td className="py-1.5 text-right">{optData.current_portfolio.weights[t]?.toFixed(1)}%</td>
+                              <td className="py-1.5 text-right text-blue-600 dark:text-blue-400">
+                                {optData.min_variance.weights[t]?.toFixed(1)}%
+                              </td>
+                              <td className="py-1.5 text-right text-emerald-600 dark:text-emerald-400">
+                                {optData.max_sharpe.weights[t]?.toFixed(1)}%
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <div className="grid grid-cols-3 gap-2 pt-2 text-[11px] text-center">
+                        <div className="p-2 rounded bg-rose-50 dark:bg-rose-950/30">
+                          <div className="font-bold">Current</div>
+                          <div>Vol: {optData.current_portfolio.volatility_pct}%</div>
+                          <div>Sharpe: {optData.current_portfolio.sharpe_ratio}</div>
+                        </div>
+                        <div className="p-2 rounded bg-blue-50 dark:bg-blue-950/30">
+                          <div className="font-bold">Min Variance</div>
+                          <div>Vol: {optData.min_variance.volatility_pct}%</div>
+                          <div>Sharpe: {optData.min_variance.sharpe_ratio}</div>
+                        </div>
+                        <div className="p-2 rounded bg-emerald-50 dark:bg-emerald-950/30">
+                          <div className="font-bold">Max Sharpe</div>
+                          <div>Vol: {optData.max_sharpe.volatility_pct}%</div>
+                          <div>Sharpe: {optData.max_sharpe.sharpe_ratio}</div>
+                        </div>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Weights Comparison Table */}
-                  <div className="rounded-xl border border-slate-200 dark:border-fintech-cardBorder bg-white dark:bg-fintech-card p-4 space-y-3">
-                    <h3 className="text-sm font-bold">Historical Weight Comparison (%)</h3>
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                          <th className="py-1.5 text-left">Ticker</th>
-                          <th className="py-1.5 text-right">Current</th>
-                          <th className="py-1.5 text-right">Min Variance</th>
-                          <th className="py-1.5 text-right">Max Sharpe</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {optData.tickers.map((t) => (
-                          <tr key={t} className="border-b border-slate-100 dark:border-slate-800/60 font-mono">
-                            <td className="py-1.5 font-bold">{t}</td>
-                            <td className="py-1.5 text-right">{optData.current_portfolio.weights[t]?.toFixed(1)}%</td>
-                            <td className="py-1.5 text-right text-blue-600 dark:text-blue-400">
-                              {optData.min_variance.weights[t]?.toFixed(1)}%
-                            </td>
-                            <td className="py-1.5 text-right text-emerald-600 dark:text-emerald-400">
-                              {optData.max_sharpe.weights[t]?.toFixed(1)}%
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    <div className="grid grid-cols-3 gap-2 pt-2 text-[11px] text-center">
-                      <div className="p-2 rounded bg-rose-50 dark:bg-rose-950/30">
-                        <div className="font-bold">Current</div>
-                        <div>Vol: {optData.current_portfolio.volatility_pct}%</div>
-                        <div>Sharpe: {optData.current_portfolio.sharpe_ratio}</div>
+                  {/* Lookback Sensitivity Table: 6M vs 1Y vs 3Y side by side */}
+                  {optData.lookback_sensitivity && optData.lookback_sensitivity.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 dark:border-fintech-cardBorder bg-white dark:bg-fintech-card p-4 space-y-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                          Lookback Sensitivity: 6M vs 1Y vs 3Y In-Sample Weights
+                        </h3>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Notice how much the in-sample Max-Sharpe and Min-Variance weights shift across lookback windows — illustrating why historical mean-variance fits are unstable out-of-sample.
+                        </p>
                       </div>
-                      <div className="p-2 rounded bg-blue-50 dark:bg-blue-950/30">
-                        <div className="font-bold">Min Variance</div>
-                        <div>Vol: {optData.min_variance.volatility_pct}%</div>
-                        <div>Sharpe: {optData.min_variance.sharpe_ratio}</div>
-                      </div>
-                      <div className="p-2 rounded bg-emerald-50 dark:bg-emerald-950/30">
-                        <div className="font-bold">Max Sharpe</div>
-                        <div>Vol: {optData.max_sharpe.volatility_pct}%</div>
-                        <div>Sharpe: {optData.max_sharpe.sharpe_ratio}</div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                              <th className="py-2 text-left">Ticker</th>
+                              {optData.lookback_sensitivity.map((s) => (
+                                <th key={`ms-${s.lookback}`} className="py-2 text-right">
+                                  Max-Sharpe ({s.lookback.toUpperCase()})
+                                  <span className="block text-[10px] font-normal text-slate-400">
+                                    {s.available ? `${s.data_points}d` : 'N/A'}
+                                  </span>
+                                </th>
+                              ))}
+                              {optData.lookback_sensitivity.map((s) => (
+                                <th key={`mv-${s.lookback}`} className="py-2 text-right">
+                                  Min-Var ({s.lookback.toUpperCase()})
+                                  <span className="block text-[10px] font-normal text-slate-400">
+                                    {s.available ? `${s.data_points}d` : 'N/A'}
+                                  </span>
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {optData.tickers.map((t) => (
+                              <tr key={t} className="border-b border-slate-100 dark:border-slate-800/60 font-mono">
+                                <td className="py-1.5 font-bold">{t}</td>
+                                {optData.lookback_sensitivity.map((s) => (
+                                  <td key={`ms-${s.lookback}-${t}`} className="py-1.5 text-right text-emerald-600 dark:text-emerald-400">
+                                    {s.available && s.max_sharpe_weights[t] !== undefined
+                                      ? `${s.max_sharpe_weights[t].toFixed(1)}%`
+                                      : 'N/A'}
+                                  </td>
+                                ))}
+                                {optData.lookback_sensitivity.map((s) => (
+                                  <td key={`mv-${s.lookback}-${t}`} className="py-1.5 text-right text-blue-600 dark:text-blue-400">
+                                    {s.available && s.min_variance_weights[t] !== undefined
+                                      ? `${s.min_variance_weights[t].toFixed(1)}%`
+                                      : 'N/A'}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               ) : null}
             </div>

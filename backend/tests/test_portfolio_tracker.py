@@ -28,6 +28,8 @@ from backend.app.services.portfolio_math import (
     compute_fifo_lots,
     compute_portfolio_risk,
     compute_xirr,
+    convert_price_series_to_base,
+    lookup_fx_on_date,
     optimize_portfolio_weights,
     parse_broker_csv,
 )
@@ -348,13 +350,226 @@ class TestPortfolioApiRoundTrip:
                     assert r_merge.json()["transactions_imported"] == 0
                     assert r_merge.json()["duplicates_skipped"] == 2
 
-                    # Replace re-import restores exact count
+                    # Replace re-import WITHOUT confirm_replace must be rejected (HTTP 400)
+                    r_rep_denied = await client.post("/api/v1/portfolio/import", json={
+                        "mode": "replace",
+                        "holdings": backup["holdings"],
+                    })
+                    assert r_rep_denied.status_code == 400
+                    assert "confirm_replace" in r_rep_denied.json()["detail"].lower()
+
+                    # Replace re-import WITH confirm_replace=True restores exact count
                     r_rep = await client.post("/api/v1/portfolio/import", json={
                         "mode": "replace",
+                        "confirm_replace": True,
                         "holdings": backup["holdings"],
                     })
                     assert r_rep.status_code == 200
                     assert r_rep.json()["transactions_imported"] == 2
+        finally:
+            app.dependency_overrides.pop(get_db, None)
+            await engine.dispose()
+
+
+# ── 9. Part A Fixes: Mixed-Currency FX Risk, Historical-FX Combined XIRR, Optimizer Sensitivity
+
+class TestMixedCurrencyFxAndSensitivity:
+    def test_convert_price_series_known_answer_and_fx_move_impact(self):
+        """
+        Two-currency portfolio: 50% INR stock (flat 0% daily return) + 50% USD stock (flat 0% USD return).
+        - Case 1 (flat FX = 80.0): converted INR portfolio has 0% return and 0% volatility.
+        - Case 2 (USD appreciates +0.1% per day vs INR, with a missing holiday date in FX):
+          USD holding in INR grows +0.1%/day -> 50% weight portfolio grows +0.05%/day (~12.6% annualized!).
+          Proves currency moves directly change the computed portfolio risk.
+        """
+        dates = pd.bdate_range("2025-01-01", periods=100)
+        inr_stock = pd.Series(np.full(100, 1000.0), index=dates)
+        usd_stock = pd.Series(np.full(100, 100.0), index=dates)
+
+        # Case 1: Constant USD/INR = 80
+        fx_flat = pd.Series(np.full(100, 80.0), index=dates)
+        conv_flat, applied_flat, _ = convert_price_series_to_base(
+            {"INR.NS": inr_stock, "USD": usd_stock},
+            {"INR.NS": "INR", "USD": "USD"},
+            fx_flat,
+            base_currency="INR",
+        )
+        assert applied_flat is True
+        risk_flat = compute_portfolio_risk(
+            conv_flat, {"INR.NS": 0.5, "USD": 0.5}, benchmark_series=None, risk_free_rate=0.065
+        )
+        assert risk_flat["annualized_return_pct"] == pytest.approx(0.0, abs=0.01)
+        assert risk_flat["annualized_volatility_pct"] == pytest.approx(0.0, abs=0.01)
+
+        # Case 2: USD appreciates +0.1%/day against INR (drop 2 dates from FX to verify holiday ffill)
+        fx_rising_full = pd.Series(80.0 * (1.001 ** np.arange(100)), index=dates)
+        fx_rising_with_holidays = fx_rising_full.drop(index=[dates[10], dates[50]])
+        conv_rising, applied_rising, note_rising = convert_price_series_to_base(
+            {"INR.NS": inr_stock, "USD": usd_stock},
+            {"INR.NS": "INR", "USD": "USD"},
+            fx_rising_with_holidays,
+            base_currency="INR",
+        )
+        assert applied_rising is True
+        assert "INR=X" in note_rising
+        # Holiday date 10 was forward-filled from date 9
+        assert conv_rising["USD"].iloc[10] == pytest.approx(conv_rising["USD"].iloc[9], rel=1e-6)
+
+        risk_rising = compute_portfolio_risk(
+            conv_rising, {"INR.NS": 0.5, "USD": 0.5}, benchmark_series=None, risk_free_rate=0.065
+        )
+        # Expected annualized return: ~0.5 * 0.001 * 252 = 12.6%
+        assert risk_rising["annualized_return_pct"] == pytest.approx(12.6, abs=0.35)
+        assert risk_rising["annualized_return_pct"] > risk_flat["annualized_return_pct"] + 10.0
+
+    @pytest.mark.asyncio
+    async def test_combined_xirr_historical_fx_and_fallback_approximate_label(self, tmp_path):
+        """
+        Buy 10 shares of AAPL at $100 exactly 365 days ago when USD/INR was 80.0 (cost = ₹80,000).
+        Today AAPL is STILL $100 (0% USD return), while live USD/INR is 88.0 (value = ₹88,000).
+        - With historical FX series -> combined INR XIRR MUST be ~+10.0% and xirr_is_approximate=False.
+        - Without historical FX series -> falls back to today's FX (0% XIRR) and sets
+          xirr_is_approximate=True with 'approximate' note.
+        """
+        db_url = f"sqlite+aiosqlite:///{tmp_path / 'fx_xirr.db'}"
+        engine = create_async_engine(db_url, connect_args={"check_same_thread": False})
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        sf = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+
+        async def override_db():
+            async with sf() as s:
+                yield s
+
+        buy_date = datetime.date.today() - datetime.timedelta(days=365)
+        hist_fx_series = pd.Series(
+            [80.0, 84.0, 88.0],
+            index=pd.to_datetime([buy_date, buy_date + datetime.timedelta(days=180), datetime.date.today()]),
+        )
+
+        app.dependency_overrides[get_db] = override_db
+        try:
+            transport = ASGITransport(app=app)
+            with patch("backend.app.core.security.settings.APP_ACCESS_KEY", ""), \
+                 patch(
+                     "backend.app.services.portfolio_tracker_service.portfolio_tracker_service.get_live_quotes",
+                     new=AsyncMock(return_value={"AAPL": (100.0, 100.0)}),
+                 ), \
+                 patch(
+                     "backend.app.services.portfolio_tracker_service.portfolio_tracker_service.get_usd_inr_rate",
+                     new=AsyncMock(return_value=(88.0, "2026-12-07T00:00:00Z")),
+                 ):
+                async with AsyncClient(transport=transport, base_url="http://test") as client:
+                    r = await client.post("/api/v1/portfolio/transactions", json={
+                        "ticker": "AAPL", "tx_type": "buy", "tx_date": buy_date.isoformat(),
+                        "quantity": 10, "price": 100.0, "fees": 0.0,
+                    })
+                    assert r.status_code == 201
+
+                    # 1. With historical FX series available
+                    with patch(
+                        "backend.app.services.portfolio_tracker_service.portfolio_tracker_service.get_historical_usd_inr",
+                        new=AsyncMock(return_value=hist_fx_series),
+                    ):
+                        r_hist = await client.get("/api/v1/portfolio?base_currency=INR")
+                        assert r_hist.status_code == 200
+                        comb = r_hist.json()["combined"]
+                        assert comb is not None
+                        assert comb["xirr_is_approximate"] is False
+                        assert comb["xirr_pct"] == pytest.approx(10.0, abs=0.25)
+
+                    # 2. Fallback when historical FX series unavailable
+                    with patch(
+                        "backend.app.services.portfolio_tracker_service.portfolio_tracker_service.get_historical_usd_inr",
+                        new=AsyncMock(return_value=None),
+                    ):
+                        r_fb = await client.get("/api/v1/portfolio?base_currency=INR")
+                        assert r_fb.status_code == 200
+                        comb_fb = r_fb.json()["combined"]
+                        assert comb_fb is not None
+                        assert comb_fb["xirr_is_approximate"] is True
+                        assert "approximate" in comb_fb["xirr_note"].lower()
+                        assert comb_fb["xirr_pct"] == pytest.approx(0.0, abs=0.25)
+        finally:
+            app.dependency_overrides.pop(get_db, None)
+            await engine.dispose()
+
+    @pytest.mark.asyncio
+    async def test_risk_and_optimizer_base_currency_and_lookback_sensitivity(self, tmp_path):
+        db_url = f"sqlite+aiosqlite:///{tmp_path / 'opt_sens.db'}"
+        engine = create_async_engine(db_url, connect_args={"check_same_thread": False})
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        sf = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+
+        async def override_db():
+            async with sf() as s:
+                yield s
+
+        rng = np.random.default_rng(7)
+        dates = pd.bdate_range(end=datetime.date.today(), periods=760)
+        # 3 holdings: 2 INR + 1 USD + INR=X + benchmarks
+        mock_hist = {
+            "TCS.NS": pd.Series(3000 * np.cumprod(1 + rng.normal(0.0004, 0.012, len(dates))), index=dates),
+            "INFY.NS": pd.Series(1500 * np.cumprod(1 + rng.normal(0.0003, 0.014, len(dates))), index=dates),
+            "AAPL": pd.Series(200 * np.cumprod(1 + rng.normal(0.0006, 0.015, len(dates))), index=dates),
+            "INR=X": pd.Series(82.0 * (1.0001 ** np.arange(len(dates))), index=dates),
+            "^NSEI": pd.Series(22000 * np.cumprod(1 + rng.normal(0.0004, 0.01, len(dates))), index=dates),
+            "SPY": pd.Series(500 * np.cumprod(1 + rng.normal(0.0005, 0.01, len(dates))), index=dates),
+        }
+
+        app.dependency_overrides[get_db] = override_db
+        try:
+            transport = ASGITransport(app=app)
+            with patch("backend.app.core.security.settings.APP_ACCESS_KEY", ""), \
+                 patch(
+                     "backend.app.services.portfolio_tracker_service.portfolio_tracker_service.get_live_quotes",
+                     new=AsyncMock(return_value={
+                         "TCS.NS": (3500.0, 3480.0),
+                         "INFY.NS": (1600.0, 1590.0),
+                         "AAPL": (220.0, 218.0),
+                     }),
+                 ), \
+                 patch(
+                     "backend.app.services.portfolio_tracker_service.portfolio_tracker_service.get_usd_inr_rate",
+                     new=AsyncMock(return_value=(85.0, "2026-12-07T00:00:00Z")),
+                 ), \
+                 patch(
+                     "backend.app.services.portfolio_tracker_service.portfolio_tracker_service.get_sectors",
+                     new=AsyncMock(return_value={"TCS.NS": "Technology", "INFY.NS": "Technology", "AAPL": "Technology"}),
+                 ), \
+                 patch(
+                     "backend.app.services.portfolio_tracker_service._batch_fetch_history_sync",
+                     side_effect=lambda tickers, period: {t: mock_hist[t] for t in tickers if t in mock_hist},
+                 ):
+                async with AsyncClient(transport=transport, base_url="http://test") as client:
+                    for ticker, qty, price in [("TCS.NS", 10, 3000.0), ("INFY.NS", 10, 1500.0), ("AAPL", 5, 200.0)]:
+                        r = await client.post("/api/v1/portfolio/transactions", json={
+                            "ticker": ticker, "tx_type": "buy", "tx_date": "2025-01-10",
+                            "quantity": qty, "price": price, "fees": 0.0,
+                        })
+                        assert r.status_code == 201
+
+                    # Risk in USD picks SPY benchmark and converts INR holdings via INR=X
+                    r_risk = await client.get("/api/v1/portfolio/risk?lookback=1y&base_currency=USD")
+                    assert r_risk.status_code == 200
+                    rk = r_risk.json()
+                    assert rk["base_currency"] == "USD"
+                    assert rk["benchmark"] == "SPY"
+                    assert rk["fx_applied"] is True
+                    assert len(rk["included_tickers"]) == 3
+
+                    # Optimizer returns base_currency, fx_applied, and 6M / 1Y / 3Y sensitivity
+                    r_opt = await client.get("/api/v1/portfolio/optimize?lookback=1y&max_weight=0.5&base_currency=INR")
+                    assert r_opt.status_code == 200, r_opt.text
+                    op = r_opt.json()
+                    assert op["base_currency"] == "INR"
+                    assert op["fx_applied"] is True
+                    assert "in-sample" in op["warning"].lower()
+                    assert [s["lookback"] for s in op["lookback_sensitivity"]] == ["6mo", "1y", "3y"]
+                    for s in op["lookback_sensitivity"]:
+                        assert s["data_points"] >= 60
+                        assert set(s["max_sharpe_weights"].keys()) == {"TCS.NS", "INFY.NS", "AAPL"}
         finally:
             app.dependency_overrides.pop(get_db, None)
             await engine.dispose()

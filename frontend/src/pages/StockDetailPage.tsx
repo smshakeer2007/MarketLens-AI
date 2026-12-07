@@ -12,12 +12,20 @@ import { AIInsightsPanel } from '../components/AIInsightsPanel';
 import { NewsSentimentPanel } from '../components/NewsSentimentPanel';
 import { RelativeStrengthChart } from '../components/RelativeStrengthChart';
 import { PeerSelector } from '../components/PeerSelector';
-// FundamentalsTab is Recharts-heavy — load it lazily on demand
+// Heavy tabs & Phase 6 widgets are lazy-loaded to keep StockDetailPage bundle lean
 const FundamentalsTab = React.lazy(() =>
   import('../components/FundamentalsTab').then((m) => ({ default: m.FundamentalsTab }))
 );
+const AdvancedAnalysisPanel = React.lazy(() =>
+  import('../components/AdvancedAnalysisPanel').then((m) => ({ default: m.AdvancedAnalysisPanel }))
+);
+const MarketContextStrip = React.lazy(() =>
+  import('../components/MarketContextStrip').then((m) => ({ default: m.MarketContextStrip }))
+);
+import { getAdvancedIndicators } from '../api/advanced';
+import { detectTickerMarket } from '../utils/advancedUtils';
 import { checkClientMarketOpen } from '../hooks/useLiveTicker';
-import { BarChart3, Cpu, FileText, Newspaper, AlertCircle, RefreshCw, Layers, ArrowRight, HelpCircle, Award } from 'lucide-react';
+import { BarChart3, Cpu, FileText, Newspaper, AlertCircle, RefreshCw, Layers, ArrowRight, HelpCircle, Award, Compass } from 'lucide-react';
 
 export const StockDetailPage: React.FC = () => {
   const { ticker: paramTicker } = useParams<{ ticker: string }>();
@@ -25,9 +33,12 @@ export const StockDetailPage: React.FC = () => {
   const ticker = (paramTicker || 'AAPL').toUpperCase();
   const isMarketOpen = checkClientMarketOpen(ticker);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'technicals' | 'fundamentals' | 'forecast' | 'insights' | 'news'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'technicals' | 'advanced' | 'fundamentals' | 'forecast' | 'insights' | 'news'>('overview');
   const [selectedRange, setSelectedRange] = useState('1y');
   const [selectedPeers, setSelectedPeers] = useState<string[]>([]);
+  const [advancedNeeded, setAdvancedNeeded] = useState(false);
+  const [vwapAnchorDate, setVwapAnchorDate] = useState('');
+  const tickerMarket = detectTickerMarket(ticker);
 
   // Queries
   const {
@@ -79,6 +90,20 @@ export const StockDetailPage: React.FC = () => {
     queryFn: () => getStockTrend(ticker, selectedRange),
     staleTime: 60000,
     retry: 2,
+  });
+
+  const {
+    data: advancedData,
+    isLoading: isAdvancedLoading,
+  } = useQuery({
+    queryKey: ['advancedIndicators', ticker, selectedRange, vwapAnchorDate],
+    queryFn: () =>
+      getAdvancedIndicators(ticker, selectedRange, {
+        anchorDate: vwapAnchorDate || undefined,
+      }),
+    enabled: advancedNeeded,
+    staleTime: 60000,
+    retry: 1,
   });
 
   const isLoading = isInfoLoading || isHistoryLoading || isIndicatorsLoading || isTrendLoading;
@@ -247,6 +272,18 @@ export const StockDetailPage: React.FC = () => {
             </button>
 
             <button
+              onClick={() => setActiveTab('advanced')}
+              className={`px-4 py-3 text-sm font-bold border-b-2 transition flex items-center space-x-2 whitespace-nowrap ${
+                activeTab === 'advanced'
+                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
+              }`}
+            >
+              <Compass className="w-4 h-4" />
+              <span>Advanced (MTF &amp; Seasonality)</span>
+            </button>
+
+            <button
               onClick={() => setActiveTab('fundamentals')}
               className={`px-4 py-3 text-sm font-bold border-b-2 transition flex items-center space-x-2 whitespace-nowrap ${
                 activeTab === 'fundamentals'
@@ -298,12 +335,26 @@ export const StockDetailPage: React.FC = () => {
           {/* Tab 1: Overview View */}
           {activeTab === 'overview' && (
             <div>
-              {/* Candlestick Main Chart */}
+              {/* Market Context Strip for this ticker's market (India or US) */}
+              <Suspense fallback={null}>
+                <MarketContextStrip market={tickerMarket} compact />
+              </Suspense>
+
+              {/* Candlestick Main Chart with Additive Phase 6 Overlays */}
               <CandlestickChart
+                ticker={ticker}
                 bars={history.bars}
                 indicatorSeries={indicators.series}
                 selectedRange={selectedRange}
-                onRangeChange={(r) => setSelectedRange(r)}
+                onRangeChange={(r) => {
+                  setSelectedRange(r);
+                  setVwapAnchorDate('');
+                }}
+                advancedData={advancedData}
+                advancedLoading={isAdvancedLoading}
+                anchorDate={vwapAnchorDate}
+                onAnchorDateChange={setVwapAnchorDate}
+                onAdvancedNeededChange={setAdvancedNeeded}
               />
 
               {/* Key Stats Cards */}
@@ -326,6 +377,13 @@ export const StockDetailPage: React.FC = () => {
             <div>
               <TrendAnalysisPanel trend={trend} />
             </div>
+          )}
+
+          {/* Tab 2b: Advanced Analysis (Multi-Timeframe, Seasonality, Fib & S/R) */}
+          {activeTab === 'advanced' && (
+            <Suspense fallback={<div className="flex items-center justify-center min-h-[30vh] text-slate-400 text-sm animate-pulse">Loading Advanced Analysis…</div>}>
+              <AdvancedAnalysisPanel ticker={ticker} selectedRange={selectedRange} />
+            </Suspense>
           )}
 
           {/* Tab: Fundamentals & Valuation View */}

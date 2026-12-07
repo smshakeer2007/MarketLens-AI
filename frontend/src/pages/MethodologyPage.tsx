@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, BarChart2 } from 'lucide-react';
+import { ShieldCheck, BarChart2, Sparkles, Layers, Calendar, Activity } from 'lucide-react';
 
 export const MethodologyPage: React.FC = () => {
   return (
@@ -37,15 +37,84 @@ export const MethodologyPage: React.FC = () => {
           <div className="flex items-center space-x-3 mb-3">
             <BarChart2 className="w-5 h-5 text-indigo-500" />
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              Technical Indicator Suite
+              Core Technical Indicators &amp; Signal Score
             </h2>
           </div>
           <ul className="text-sm text-slate-600 dark:text-slate-300 space-y-2 list-disc pl-5 leading-relaxed">
-            <li><strong>Wilder's RSI (14):</strong> Exponentially smoothed ratio of upward vs downward price change over 14 bars.</li>
+            <li><strong>Wilder&apos;s RSI (14):</strong> Exponentially smoothed ratio of upward vs downward price change over 14 bars.</li>
             <li><strong>MACD (12, 26, 9):</strong> Difference between 12-period EMA and 26-period EMA, compared against 9-period signal EMA.</li>
             <li><strong>Bollinger Bands (20, 2σ):</strong> 20-period SMA middle band with ±2 standard deviation volatility envelopes.</li>
             <li><strong>ADX (14):</strong> Directional movement index measuring absolute trend strength regardless of trend direction.</li>
           </ul>
+        </div>
+
+        {/* Phase 6 Additive Chart Overlays */}
+        <div className="bg-white dark:bg-fintech-card p-6 rounded-2xl border border-slate-200 dark:border-fintech-cardBorder">
+          <div className="flex items-center space-x-3 mb-3">
+            <Sparkles className="w-5 h-5 text-emerald-500" />
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              Advanced Chart Overlays (Additive — Signal Score Unchanged)
+            </h2>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+            All overlays below are toggleable on the price chart and persisted in your browser. They are purely additive and do not alter MarketLens&apos;s Signal Score weights.
+          </p>
+          <ul className="text-sm text-slate-600 dark:text-slate-300 space-y-2.5 list-disc pl-5 leading-relaxed">
+            <li>
+              <strong>Supertrend (ATR 10, Multiplier 3.0):</strong> Uses Wilder&apos;s 10-bar Average True Range (ATR) to build volatility-adjusted upper and lower bands around the bar midpoint. When price closes above the upper band it flips green below price (uptrend); when price closes below the lower band it flips red above price (downtrend).
+            </li>
+            <li>
+              <strong>Parabolic SAR (Step 0.02, Max 0.20):</strong> Welles Wilder&apos;s Stop-and-Reverse trailing dots. Dots accelerate toward price as new extremes print and reverse to the opposite side when price crosses the dot.
+            </li>
+            <li>
+              <strong>Ichimoku Cloud (9 / 26 / 52, +26 Forward Displacement):</strong> Tenkan-sen (9-bar midpoint) and Kijun-sen (26-bar midpoint) gauge short- and medium-term equilibrium. Senkou Span A (average of Tenkan &amp; Kijun) and Senkou Span B (52-bar midpoint) are projected 26 business days forward to form the Kumo cloud; Chikou Span plots today&apos;s close 26 bars backward.
+            </li>
+            <li>
+              <strong>On-Balance Volume (OBV):</strong> Running cumulative volume sub-panel that adds daily volume on up-close days and subtracts it on down-close days to highlight volume confirmation or divergence.
+            </li>
+            <li>
+              <strong>Anchored VWAP &amp; Rolling VWAP (20D / 50D):</strong> Computes volume-weighted average typical price <code>(H+L+C)/3</code> accumulated from a chosen anchor date (default: start of chart range) or over trailing 20-day / 50-day windows. Explicitly multi-day daily-bar VWAPs — <strong>not</strong> intraday daily-reset VWAP.
+            </li>
+            <li>
+              <strong>Fibonacci Retracement (23.6%, 38.2%, 50%, 61.8%, 78.6%):</strong> Measures proportional pullback levels between the highest high and lowest low inside the trailing swing window (up to 120 bars), displaying exact swing dates and prices.
+            </li>
+            <li>
+              <strong>Support &amp; Resistance Zones (Heuristic):</strong> Identifies local 5-bar pivot highs and lows and clusters nearby levels within ±1.5% tolerance into horizontal bands with touch counts and last touch dates. These summarize past price reactions and are not guaranteed barriers.
+            </li>
+          </ul>
+        </div>
+
+        {/* Multi-Timeframe, Seasonality & Market Context */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="bg-white dark:bg-fintech-card p-5 rounded-2xl border border-slate-200 dark:border-fintech-cardBorder space-y-2">
+            <div className="flex items-center gap-2 text-blue-500">
+              <Layers className="w-4 h-4" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Multi-Timeframe Resampling</h3>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Weekly (<code>W-FRI</code>) and Monthly (<code>ME</code>) bars are resampled directly from cached daily OHLCV bars (Open=first, High=max, Low=min, Close=last, Volume=sum) without extra downloads. Timeframes with fewer than 35 bars are marked <em>Not enough history</em>.
+            </p>
+          </div>
+
+          <div className="bg-white dark:bg-fintech-card p-5 rounded-2xl border border-slate-200 dark:border-fintech-cardBorder space-y-2">
+            <div className="flex items-center gap-2 text-purple-500">
+              <Calendar className="w-4 h-4" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Historical Seasonality</h3>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Groups month-end returns by calendar month (Jan–Dec) and daily returns by weekday (Mon–Fri) across maximum available history. Cells with fewer than 5 observations (configurable) are greyed out. Strictly descriptive — not predictive.
+            </p>
+          </div>
+
+          <div className="bg-white dark:bg-fintech-card p-5 rounded-2xl border border-slate-200 dark:border-fintech-cardBorder space-y-2">
+            <div className="flex items-center gap-2 text-emerald-500">
+              <Activity className="w-4 h-4" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Market Context &amp; VIX Percentile</h3>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Tracks India VIX, NIFTY 50, Bank NIFTY, CBOE VIX, and S&amp;P 500 (1D/1M change, vs 50 &amp; 200 DMA). VIX 1-year percentile shows what percentage of sessions over the trailing 252 trading days closed at or below today&apos;s VIX reading.
+            </p>
+          </div>
         </div>
 
         {/* Legal Disclaimer Box */}
