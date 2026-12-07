@@ -45,6 +45,8 @@ export interface ScreenerStockRow {
   price: number | null;
   change_pct_1d: number | null;
   signal_score: number | null;
+  live_signal_score?: number | null;
+  score_basis?: string;
   rsi_14: number | null;
   price_vs_sma50_pct: number | null;
   price_vs_sma200_pct: number | null;
@@ -79,6 +81,7 @@ export interface ScreenerQueryResponse {
   constituent_note?: string | null;
   snapshot_updated_at: string | null;
   snapshot_stale: boolean;
+  score_basis?: string;
   refresh_in_progress: boolean;
   total_scanned: number;
   total_matched: number;

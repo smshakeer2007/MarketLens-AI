@@ -22,6 +22,8 @@ export interface TickerInfo {
   sector?: string;
   industry?: string;
   description?: string;
+  is_stale?: boolean;
+  as_of?: string | null;
 }
 
 export interface OHLCVBar {
@@ -39,6 +41,8 @@ export interface StockHistoryResponse {
   interval: string;
   total_bars: number;
   bars: OHLCVBar[];
+  is_stale?: boolean;
+  as_of?: string | null;
   disclaimer: string;
 }
 
@@ -167,6 +171,7 @@ export interface TrendResponse {
   signal_score: SignalScoreResult;
   candlestick_patterns: CandlestickPatternItem[];
   is_provisional?: boolean;
+  is_stale?: boolean;
   as_of?: string | null;
   bars_mode?: 'live' | 'completed';
   disclaimer: string;
@@ -541,6 +546,8 @@ export interface StockFundamentalsResponse {
   combined_verdict: CombinedVerdict;
   earnings_quality?: EarningsQualityFlag;
   last_refreshed: string;
+  as_of?: string | null;
+  is_stale?: boolean;
   disclaimer: string;
 }
 

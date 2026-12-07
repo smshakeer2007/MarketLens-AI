@@ -1,6 +1,5 @@
-from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
-from datetime import datetime
+from pydantic import BaseModel
+from typing import Optional, List
 
 class StockSearchItem(BaseModel):
     ticker: str
@@ -25,6 +24,8 @@ class TickerInfoResponse(BaseModel):
     sector: Optional[str] = "N/A"
     industry: Optional[str] = "N/A"
     description: Optional[str] = ""
+    is_stale: bool = False
+    as_of: Optional[str] = None
 
 class OHLCVBar(BaseModel):
     date: str
@@ -40,6 +41,8 @@ class StockHistoryResponse(BaseModel):
     interval: str
     total_bars: int
     bars: List[OHLCVBar]
+    is_stale: bool = False
+    as_of: Optional[str] = None
     disclaimer: str
 
 class NewsItem(BaseModel):

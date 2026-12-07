@@ -51,19 +51,19 @@ def test_signal_score_bounds_and_transparency():
     df = create_synthetic_df(60, base_price=100.0, trend=1.0)
     snapshot = IndicatorService.get_summary_snapshot(df)
     patterns = TrendService.detect_candlestick_patterns(df)
-    
+
     result = TrendService.calculate_signal_score(df, snapshot, patterns)
-    
+
     # Range check
     assert -100.0 <= result["score"] <= 100.0
     assert result["category"] in ["Strong Bullish", "Bullish", "Neutral", "Bearish", "Strong Bearish"]
-    
+
     # Transparency check: components exposed and weights sum to 100
     components = result["components"]
     assert len(components) == 6
     total_weights = sum(c["weight"] for c in components)
     assert total_weights == 100.0
-    
+
     for c in components:
         assert "name" in c
         assert "score" in c
@@ -74,7 +74,7 @@ def test_trend_classification_uptrend():
     df = create_synthetic_df(60, base_price=50.0, trend=2.0)
     snapshot = IndicatorService.get_summary_snapshot(df)
     classification = TrendService.classify_trend(df, snapshot)
-    
+
     assert classification["primary_trend"] in ["uptrend", "strong_uptrend"]
     assert "ma_alignment" in classification
     assert classification["ma_alignment"]["above_sma20"] is True

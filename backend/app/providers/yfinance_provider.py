@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 import pandas as pd
 import yfinance as yf
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
@@ -21,7 +21,7 @@ POPULAR_TICKERS = [
     {"ticker": "META", "name": "Meta Platforms, Inc.", "exchange": "NASDAQ", "category": "US"},
     {"ticker": "SPY", "name": "SPDR S&P 500 ETF Trust", "exchange": "NYSE", "category": "Index ETF"},
     {"ticker": "QQQ", "name": "Invesco QQQ Trust", "exchange": "NASDAQ", "category": "Index ETF"},
-    
+
     # Indian Equities & Indices
     {"ticker": "RELIANCE.NS", "name": "Reliance Industries Limited", "exchange": "NSE", "category": "India"},
     {"ticker": "TCS.NS", "name": "Tata Consultancy Services", "exchange": "NSE", "category": "India"},
@@ -100,7 +100,7 @@ class YFinanceProvider(BaseDataProvider):
     def _fetch_history_sync(self, ticker: str, range_val: str, interval: str) -> pd.DataFrame:
         clean_ticker = self._normalize_ticker(ticker)
         mapped_period = RANGE_MAPPING.get(range_val.lower(), "1y")
-        
+
         # Check if intraday interval needs constrained range
         if interval in ["1m", "2m", "5m", "15m", "30m", "60m", "90m", "1h"] and mapped_period in ["1y", "5y", "max"]:
             mapped_period = "1mo"
@@ -160,7 +160,7 @@ class YFinanceProvider(BaseDataProvider):
     def _fetch_ticker_info_sync(self, ticker: str) -> Dict[str, Any]:
         clean_ticker = self._normalize_ticker(ticker)
         t = yf.Ticker(clean_ticker)
-        
+
         # Fast info provides reliable, instantaneous fundamental stats
         fast = getattr(t, "fast_info", None)
         info = {}
@@ -176,7 +176,7 @@ class YFinanceProvider(BaseDataProvider):
         year_high = None
         year_low = None
         currency = "USD"
-        
+
         if fast:
             last_price = getattr(fast, "last_price", None)
             prev_close = getattr(fast, "previous_close", None)
@@ -235,7 +235,7 @@ class YFinanceProvider(BaseDataProvider):
             change_percent = (change / prev_close) * 100
 
         name = info.get("shortName") or info.get("longName") or clean_ticker
-        
+
         # Proper exchange assignment
         if clean_ticker.endswith(".NS"):
             exchange = "NSE"
@@ -271,7 +271,7 @@ class YFinanceProvider(BaseDataProvider):
     def _search_tickers_sync(self, query: str) -> List[Dict[str, Any]]:
         q = query.strip().upper()
         results = []
-        
+
         # 1. Match from our curated popular list first
         for item in POPULAR_TICKERS:
             if q in item["ticker"].upper() or q in item["name"].upper():
@@ -342,7 +342,7 @@ class YFinanceProvider(BaseDataProvider):
                     title = c.get("title", "")
                     link = c.get("canonicalUrl", {}).get("url", "")
                     publisher = c.get("provider", {}).get("displayName", "Financial News")
-                
+
                 if title:
                     articles.append({
                         "title": title,

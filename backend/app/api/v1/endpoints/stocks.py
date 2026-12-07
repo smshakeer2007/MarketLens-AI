@@ -4,7 +4,7 @@ import random
 import time
 from datetime import datetime as dt, time as dt_time
 from zoneinfo import ZoneInfo
-from typing import List, Optional
+from typing import List
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,6 +85,8 @@ async def get_stock_history(
             interval=interval,
             total_bars=len(bars),
             bars=bars,
+            is_stale=bool(df.attrs.get("is_stale", False)),
+            as_of=df.attrs.get("as_of"),
             disclaimer=settings.LEGAL_DISCLAIMER
         )
     except HTTPException:
@@ -104,14 +106,14 @@ async def get_stock_indicators(
         # Indicator calculations need sufficient history, default to minimum 1y
         calc_range = range if range in ["1y", "5y", "max"] else "1y"
         df = await data_service.get_history_df(ticker, range_val=calc_range, interval="1d", db=db)
-        
+
         if len(df) < 20:
             raise HTTPException(status_code=400, detail=f"Insufficient history data ({len(df)} bars) to calculate indicators.")
 
         # Compute full indicators
         enriched = IndicatorService.compute_all_indicators(df)
         snapshot_dict = IndicatorService.get_summary_snapshot(df)
-        
+
         # Build time-series points
         series_points = []
         for _, row in enriched.iterrows():
@@ -212,6 +214,8 @@ async def get_stock_trend(
         if classification.get("cross_event"):
             cross_obj = CrossEvent(**classification["cross_event"])
 
+        is_stale = bool(df.attrs.get("is_stale", False))
+        df_as_of = df.attrs.get("as_of")
         return TrendResponse(
             ticker=ticker.upper(),
             classification=TrendClassification(
@@ -232,11 +236,12 @@ async def get_stock_trend(
                 components=[SignalComponent(**c) for c in signal_score["components"]],
                 total_weight=signal_score["total_weight"],
                 is_provisional=is_provisional,
-                as_of=as_of_iso,
+                as_of=df_as_of or as_of_iso,
             ),
             candlestick_patterns=[CandlestickPatternItem(**p) for p in patterns],
             is_provisional=is_provisional,
-            as_of=as_of_iso,
+            is_stale=is_stale,
+            as_of=df_as_of or as_of_iso,
             bars_mode=bars,
             disclaimer=settings.LEGAL_DISCLAIMER
         )
@@ -477,7 +482,7 @@ async def stock_live_websocket(websocket: WebSocket, ticker: str):
             tick_pct = random.gauss(0.0, 0.0002) # ~0.02% micro-step
             prev_price = current_price
             current_price = round(max(0.01, current_price * (1.0 + tick_pct)), 2)
-            
+
             # Volume increment
             volume_delta = random.randint(10, 450)
             current_volume += volume_delta

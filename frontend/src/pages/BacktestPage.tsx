@@ -26,6 +26,7 @@ import {
   Briefcase,
 } from 'lucide-react';
 import { runBacktestV2 } from '../api/backtestV2';
+import { downloadBacktestExport } from '../api/exports';
 import type { BacktestResponse } from '../types';
 import type { BacktestRequestV2, CostModel, FillRule, RiskExitType, SizingMode } from '../types/backtestV2';
 import { getCurrencySymbol, isIndianTicker, formatPnL } from '../utils/formatters';
@@ -771,13 +772,45 @@ export const BacktestPage: React.FC = () => {
 
               {/* Trade Execution Log */}
               <div className="p-6 rounded-2xl bg-white dark:bg-fintech-card border border-slate-200 dark:border-fintech-cardBorder shadow-sm space-y-4">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                    Completed Trades Log ({data.trades.length})
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Individual round-trip fills with signal date, fill date, gap indicator, and exit reason.
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                      Completed Trades Log ({data.trades.length})
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Individual round-trip fills with signal date, fill date, gap indicator, and exit reason.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadBacktestExport(
+                          ticker,
+                          data.trades as unknown as Array<Record<string, unknown>>,
+                          (data.monthly_returns || []) as unknown as Array<Record<string, unknown>>,
+                          'csv'
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+                    >
+                      CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadBacktestExport(
+                          ticker,
+                          data.trades as unknown as Array<Record<string, unknown>>,
+                          (data.monthly_returns || []) as unknown as Array<Record<string, unknown>>,
+                          'xlsx'
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+                    >
+                      Excel
+                    </button>
+                  </div>
                 </div>
 
                 {data.trades.length === 0 ? (

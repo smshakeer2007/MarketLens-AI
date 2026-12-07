@@ -1,5 +1,5 @@
 import logging
-from typing import List, Dict, Any
+from typing import Dict, Any
 from datetime import datetime
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 from backend.app.services.data_service import data_service
@@ -51,7 +51,7 @@ class SentimentService:
     async def analyze_stock_sentiment(self, ticker: str, limit: int = 12) -> Dict[str, Any]:
         """Fetch news articles for ticker and analyze sentiment polarity."""
         raw_news = await data_service.get_news(ticker, limit=limit)
-        
+
         # If provider returned empty news, provide context-relevant market commentary
         if not raw_news:
             raw_news = [

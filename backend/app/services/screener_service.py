@@ -53,7 +53,7 @@ from backend.app.schemas.screener import (
 from backend.app.services.data_service import data_service
 from backend.app.services.fundamental_service import FundamentalService
 from backend.app.services.indicator_service import IndicatorService
-from backend.app.services.market_hours import is_exchange_open
+from backend.app.services.market_hours import filter_completed_bars, is_exchange_open
 from backend.app.services.trend_service import TrendService
 
 logger = logging.getLogger(__name__)
@@ -827,9 +827,25 @@ class ScreenerService:
                 return None, {"ticker": ticker, "reason": "No price history returned by yfinance"}
 
             try:
+                completed_df, was_provisional = filter_completed_bars(df, ticker)
+                if completed_df is None or len(completed_df) < 2:
+                    completed_df = df
                 tech = compute_technical_metrics(
-                    df, cross_lookback_days=settings.SCREENER_CROSS_LOOKBACK_DAYS
+                    completed_df, cross_lookback_days=settings.SCREENER_CROSS_LOOKBACK_DAYS
                 )
+                live_tech = (
+                    compute_technical_metrics(df, cross_lookback_days=settings.SCREENER_CROSS_LOOKBACK_DAYS)
+                    if was_provisional
+                    else tech
+                )
+                # Keep latest price/1D%/52W/volume on live bar, while Signal Score / RSI / SMAs use completed bars
+                tech["price"] = live_tech.get("price")
+                tech["change_pct_1d"] = live_tech.get("change_pct_1d")
+                tech["pct_from_52w_high"] = live_tech.get("pct_from_52w_high")
+                tech["pct_from_52w_low"] = live_tech.get("pct_from_52w_low")
+                tech["volume_spike_ratio"] = live_tech.get("volume_spike_ratio")
+                tech["score_basis"] = "completed"
+                tech["live_signal_score"] = live_tech.get("signal_score") if was_provisional else None
             except Exception as exc:
                 return None, {"ticker": ticker, "reason": f"Technical calculation failed: {exc}"}
 
@@ -978,6 +994,8 @@ class ScreenerService:
                 "price": r.price,
                 "change_pct_1d": r.change_pct_1d,
                 "signal_score": r.signal_score,
+                "live_signal_score": getattr(r, "live_signal_score", None),
+                "score_basis": getattr(r, "score_basis", "completed") or "completed",
                 "rsi_14": r.rsi_14,
                 "price_vs_sma50_pct": r.price_vs_sma50_pct,
                 "price_vs_sma200_pct": r.price_vs_sma200_pct,
@@ -997,7 +1015,7 @@ class ScreenerService:
                 "fundamental_score": r.fundamental_score,
                 "earnings_quality_warning": bool(getattr(r, "earnings_quality_warning", False)),
                 "earnings_quality_note": getattr(r, "earnings_quality_note", None),
-                "is_provisional": bool(is_exchange_open(r.ticker, now_utc=r.updated_at)[0]) if r.updated_at else False,
+                "is_provisional": bool(getattr(r, "live_signal_score", None) is not None or (is_exchange_open(r.ticker, now_utc=r.updated_at)[0] if r.updated_at else False)),
                 "as_of": r.updated_at.strftime("%Y-%m-%dT%H:%M:%SZ") if r.updated_at else None,
                 "updated_at": r.updated_at.strftime("%Y-%m-%dT%H:%M:%SZ") if r.updated_at else "",
             }
@@ -1017,6 +1035,7 @@ class ScreenerService:
             constituent_note=spec.get("constituent_note"),
             snapshot_updated_at=max_updated.strftime("%Y-%m-%dT%H:%M:%SZ") if max_updated else None,
             snapshot_stale=is_stale,
+            score_basis="completed",
             refresh_in_progress=self.is_refresh_running(req.universe),
             total_scanned=len(row_dicts),
             total_matched=len(matched),

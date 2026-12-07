@@ -27,7 +27,7 @@ class ForecastingService:
         horizon: int = 7,
         db: Optional[AsyncSession] = None
     ) -> Dict[str, Any]:
-        cache_key = self._get_cache_key(ticker, model_type, horizon)
+        self._get_cache_key(ticker, model_type, horizon)
 
         # Map model name
         m_type = model_type.lower()

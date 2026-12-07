@@ -28,26 +28,12 @@ from backend.app.core.config import settings
 from backend.app.db.models import WatchlistItem
 from backend.app.schemas.backtest_v2 import (
     BasketBacktestRequest,
-    BasketBacktestResponse,
-    BasketDispersion,
-    BasketEquityPoint,
-    BasketSkippedItem,
-    BasketTickerResult,
     MonteCarloRequest,
     SweepRequest,
     WalkForwardRequest,
 )
 from backend.app.services.backtest_engine import (
     BACKTEST_DISCLAIMER,
-    INDIA_BROKERAGE_DELIVERY_RATE,
-    INDIA_COSTS_AS_OF,
-    INDIA_DP_CHARGES_SELL_FLAT,
-    INDIA_GST_RATE,
-    INDIA_NSE_EXCHANGE_FEE,
-    INDIA_SEBI_TURNOVER_FEE,
-    INDIA_STAMP_DUTY_BUY_RATE,
-    INDIA_STT_BUY_RATE,
-    INDIA_STT_SELL_RATE,
     MAX_BASKET_TICKERS,
     MAX_SWEEP_COMBINATIONS,
     BacktestConfig,

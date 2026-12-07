@@ -12,6 +12,24 @@ export const ALERT_TYPE_LABELS: Record<AlertType, string> = {
   earnings_dividend_within_days: 'Upcoming Earnings / Dividend Date',
 };
 
+export function getAlertEvaluationBasis(alertType: AlertType): {
+  label: string;
+  isCompletedBars: boolean;
+} {
+  if (
+    alertType === 'signal_score_cross' ||
+    alertType === 'rsi_cross' ||
+    alertType === 'golden_death_cross' ||
+    alertType === 'sma_cross'
+  ) {
+    return { label: 'Evaluated on completed daily bars', isCompletedBars: true };
+  }
+  if (alertType === 'earnings_dividend_within_days') {
+    return { label: 'Calendar date', isCompletedBars: false };
+  }
+  return { label: 'Live price', isCompletedBars: false };
+}
+
 export function describeAlertCondition(
   alertType: AlertType,
   params: Record<string, unknown>

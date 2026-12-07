@@ -57,7 +57,7 @@ def test_evaluator_beats_baseline_flag():
 def test_feature_pipeline_zero_leakage():
     df = create_synthetic_data(60)
     X, y = FeaturePipeline.create_features(df)
-    
+
     assert len(X) == len(y)
     assert len(X) > 20
     # Check all expected features exist

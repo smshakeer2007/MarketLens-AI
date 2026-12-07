@@ -13,6 +13,12 @@ async def compare_stocks(req: CompareRequest):
     (volatility, Sharpe, max drawdown, beta vs benchmark, VaR 95%),
     and Pearson correlation matrix.
     """
+    from backend.app.core.config import settings
+    if len(req.tickers) > settings.MAX_COMPARE_TICKERS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many tickers ({len(req.tickers)}). Maximum allowed is {settings.MAX_COMPARE_TICKERS}.",
+        )
     try:
         result = await portfolio_service.compare_stocks(
             tickers=req.tickers,

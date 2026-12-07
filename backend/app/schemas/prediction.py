@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List, Dict, Any, Optional
+from typing import List
 
 class PredictRequest(BaseModel):
     model: str = Field("random_forest", description="Forecasting model: arima, random_forest, lstm")

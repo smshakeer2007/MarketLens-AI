@@ -1,7 +1,7 @@
 import logging
 import numpy as np
 import pandas as pd
-from typing import Dict, Any, List
+from typing import Dict, Any
 from backend.app.ml.evaluation import ModelEvaluator
 
 logger = logging.getLogger(__name__)
@@ -23,7 +23,6 @@ class LSTMForecaster:
         try:
             import torch
             import torch.nn as nn
-            from torch.utils.data import TensorDataset, DataLoader
             torch.manual_seed(42)
             has_torch = True
         except ImportError:

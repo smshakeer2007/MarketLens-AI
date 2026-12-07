@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any
 
 class IndicatorService:
     """Vectorized calculation engine for technical indicators with high numerical accuracy."""
@@ -161,7 +161,7 @@ class IndicatorService:
 
         y = close.iloc[-window:].values
         x = np.arange(len(y))
-        
+
         # Fit polynomial deg 1
         slope, intercept = np.polyfit(x, y, 1)
         avg_price = np.mean(y) if np.mean(y) != 0 else 1.0
@@ -216,7 +216,7 @@ class IndicatorService:
 
         # Oscillators
         df["RSI_14"] = cls.calculate_rsi(close, period=14)
-        
+
         macd = cls.calculate_macd(close)
         df["MACD"] = macd["macd"]
         df["MACD_Signal"] = macd["signal"]
@@ -228,7 +228,7 @@ class IndicatorService:
 
         # Volatility & Trend Strength
         df["ATR_14"] = cls.calculate_atr(high, low, close, period=14)
-        
+
         adx = cls.calculate_adx(high, low, close, period=14)
         df["ADX"] = adx["adx"]
         df["ADX_PlusDI"] = adx["plus_di"]
@@ -244,14 +244,14 @@ class IndicatorService:
 
         enriched = cls.compute_all_indicators(df)
         latest = enriched.iloc[-1]
-        
+
         # Calculate trailing returns
         close = df["Close"]
         c_now = close.iloc[-1]
         ret_1d = ((c_now / close.iloc[-2]) - 1.0) * 100 if len(close) >= 2 else 0.0
         ret_1w = ((c_now / close.iloc[-5]) - 1.0) * 100 if len(close) >= 5 else 0.0
         ret_1m = ((c_now / close.iloc[-21]) - 1.0) * 100 if len(close) >= 21 else 0.0
-        
+
         # Annualized volatility from daily log returns
         daily_returns = np.log(close / close.shift(1)).dropna()
         ann_vol = float(daily_returns.std() * np.sqrt(252) * 100) if len(daily_returns) > 5 else 0.0

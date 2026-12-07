@@ -100,6 +100,22 @@ async def run_basket_backtest(
     db: AsyncSession = Depends(get_db),
 ):
     """Equal-weight multi-ticker basket backtest (hard cap: 50 tickers, batched download, failure isolation)."""
+    from backend.app.core.config import settings
+    if req.tickers and len(req.tickers) > settings.MAX_BASKET_TICKERS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Custom basket exceeds maximum of {settings.MAX_BASKET_TICKERS} tickers.",
+        )
+    # Prevent duplicate concurrent basket jobs
+    active_jobs = [
+        j for j in getattr(backtester_service, "_basket_jobs", {}).values()
+        if getattr(j, "status", None) == "running"
+    ]
+    if active_jobs:
+        raise HTTPException(
+            status_code=409,
+            detail="A basket backtest job is already running. Wait for it to finish before starting another.",
+        )
     try:
         return await backtester_service.run_basket_backtest(req, db=db)
     except ValueError as ve:

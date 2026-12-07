@@ -29,7 +29,9 @@ import {
 } from 'lucide-react';
 import { getStockFundamentals } from '../api/client';
 import { ProvisionalBadge } from './ProvisionalBadge';
+import { StaleDataBanner } from './StaleDataBanner';
 import { getGlossaryTooltip } from '../utils/glossary';
+import { downloadFundamentalsExport } from '../api/exports';
 import { isIndianTicker, getCurrencySymbol } from '../utils/formatters';
 import type {
   StockFundamentalsResponse,
@@ -167,7 +169,7 @@ export const FundamentalsTab: React.FC<FundamentalsTabProps> = ({ ticker }) => {
 
   return (
     <div className="space-y-6">
-      
+      <StaleDataBanner isStale={fundamentals.is_stale} asOf={fundamentals.as_of || last_refreshed} />
       {/* 1. Header Toolbar with Refresh & Sector Context */}
       <div className="bg-white dark:bg-fintech-card p-4 rounded-2xl border border-slate-200 dark:border-fintech-cardBorder shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -190,15 +192,25 @@ export const FundamentalsTab: React.FC<FundamentalsTabProps> = ({ ticker }) => {
           </span>
         </div>
 
-        <button
-          onClick={() => refetch()}
-          disabled={isFetching}
-          className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition shrink-0"
-          title="Force refresh financial statements and ratios"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-blue-500' : ''}`} />
-          <span>{isFetching ? 'Refreshing...' : 'Refresh Data'}</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => downloadFundamentalsExport(ticker, 'xlsx')}
+            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
+            title="Export Fundamental Ratios to Excel (.xlsx)"
+          >
+            <span>Excel</span>
+          </button>
+          <button
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition shrink-0"
+            title="Force refresh financial statements and ratios"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-blue-500' : ''}`} />
+            <span>{isFetching ? 'Refreshing...' : 'Refresh Data'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Financial Sector Alert Banner */}

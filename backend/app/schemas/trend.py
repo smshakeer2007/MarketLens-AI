@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import List, Dict, Any, Optional
+from typing import List, Optional
 
 class CandlestickPatternItem(BaseModel):
     date: str
@@ -52,6 +52,7 @@ class TrendResponse(BaseModel):
     signal_score: SignalScoreResult
     candlestick_patterns: List[CandlestickPatternItem]
     is_provisional: bool = False
+    is_stale: bool = False
     as_of: Optional[str] = None
     bars_mode: str = "live"
     disclaimer: str

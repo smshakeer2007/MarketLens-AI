@@ -1,0 +1,17 @@
+name: Optional Keep-Warm Ping
+
+on:
+  schedule:
+    # Runs every 14 minutes to help prevent free-tier backend sleep; disabled unless BACKEND_HEALTH_URL is set.
+    - cron: "*/14 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    if: ${{ vars.BACKEND_HEALTH_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping backend /health
+        env:
+          HEALTH_URL: ${{ vars.BACKEND_HEALTH_URL }}
+        run: curl --fail --silent --show-error --max-time 20 "$HEALTH_URL"

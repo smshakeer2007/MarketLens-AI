@@ -246,6 +246,34 @@ flowchart TD
 - **Central Indicator & Ratio Glossary (`GET /api/v1/glossary`)**:
   - Single JSON glossary (`backend/app/data/glossary.json` synced to `frontend/src/data/glossary.json`) covering all core indicators, Phase 6 overlays, Signal Score components, and fundamental ratios/scores — powering UI tooltips and the full glossary table on `/methodology`.
 
+### 16. Engineering Polish, Resilience & Deployment Readiness (Phase 9)
+- **Alert & Screener Evaluation Basis (Part A)**:
+  - Indicator-based alerts (`signal_score_cross`, `rsi_cross`, `golden_death_cross`, `sma_cross`) evaluate exclusively on **completed daily bars** (recording `bar_date` and `"based on the close of YYYY-MM-DD"`), while price & 52-week alerts use live prices.
+  - Screener snapshots store `score_basis="completed"` by default alongside an optional `live_signal_score` provisional badge.
+- **Abuse Protection & Access Control**:
+  - In-memory global per-IP rate limiter (`GLOBAL_RATE_LIMIT_PER_MINUTE=120`, `EXPENSIVE_RATE_LIMIT_PER_MINUTE=10` for `/screener/refresh`, `/backtest/*`, `/portfolio/optimize`, `/stocks/*/chat|facts|report.pdf`), returning HTTP `429` with `Retry-After` while skipping `/health` and `/health/ready`.
+  - CORS locked down via `ALLOWED_ORIGINS` (wildcard `*` stripped when `ENVIRONMENT=production`); request caps on CSV uploads (`2 MiB`), compare (`8` tickers), basket (`50` tickers), and duplicate concurrent job guards (`409 Conflict`).
+  - `APP_ACCESS_KEY` (`X-Access-Key`) protects `/alerts`, `/portfolio`, `/screener/refresh`, `/exports/portfolio`, and `/admin/status`.
+- **Observability & Data Provider Resilience**:
+  - `X-Request-ID` header on every request/response, optional JSON logs (`LOG_FORMAT=json`), automatic secret redaction in logs, `/health` (liveness), `/health/ready` (DB + scheduler), and protected `/admin/status` (+ `/status` UI page).
+  - Automatic stale-cache fallback (`is_stale=True` + `as_of`) when Yahoo Finance fails, surfaced with a visible banner in the UI.
+- **Versioned DB Migrations & Database Portability**:
+  - Env-driven `DATABASE_URL` with ordered, idempotent `schema_version` migrations (`backend/app/db/migrations.py`).
+  - **PostgreSQL & Ephemeral-Disk Caveats**: PostgreSQL support is **untested** in this environment (SQLite is the tested default). On free hosting tiers (such as Render Free), local SQLite files are wiped on redeploy or spin-down — use `GET /api/v1/portfolio/export` JSON backups regularly.
+- **Sanitized CSV & Excel (`.xlsx`) Exports**:
+  - Downloadable CSV and `.xlsx` reports for Screener, Backtest (Trade Ledger + Monthly Returns), Portfolio (Holdings + Transactions, access-key protected), and Fundamentals ratios, with formula-injection sanitization (`=`, `+`, `-`, `@` prefixed with `'`).
+- **Frontend Polish, Accessibility & PWA**:
+  - Global `ErrorBoundary`, `PageSkeleton` loaders, `NotFoundPage` (404), `OfflineBanner`, `focus-visible` keyboard navigation, `VITE_API_BASE_URL` build check, and `vite-plugin-pwa` under `/MarketLens-AI/` with `NetworkOnly` policy for `/api/*` so financial data is never served from a SW cache.
+
+---
+
+## 🏗️ Multi-User Migration Plan (Documented Future Roadmap — Not Implemented)
+
+MarketLens AI is currently single-user (protected optionally by `APP_ACCESS_KEY`). Moving to multi-user accounts later would require:
+1. **Auth Provider:** Add OAuth/OIDC or JWT sessions (e.g., Auth0 / Clerk / Better Auth) resolving a stable `user_id` on every request instead of a shared static key.
+2. **Database Schema Changes:** Add a `users` table (`id`, `email`, `created_at`) and non-null indexed `user_id` foreign-key columns to `watchlist_items`, `alerts`, `alert_events`, `portfolio_holdings`, and `portfolio_transactions` (plus unique constraint `(user_id, ticker)` on holdings/watchlist).
+3. **Tenant Isolation:** Scope every SQLAlchemy query in `alert_service`, `portfolio_tracker_service`, `watchlist`, and `exports` by `user_id == current_user.id`, and isolate per-user rate-limit buckets.
+
 ---
 
 ## 🚫 Data Not Available
@@ -364,7 +392,7 @@ The repository includes a ready-to-use [`render.yaml`](render.yaml) blueprint:
 ## 🧪 Testing Suite
 
 ### Backend Unit & Integration Tests (157 Tests)
-Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring & earnings-quality flags, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A shared access key, Phase 5 portfolio tracker, Phase 6 advanced analysis & Signal Score consistency, Phase 7 backtester upgrades, and Phase 8 provisional bar & AI layer (190 tests total):
+Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring & earnings-quality flags, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A shared access key & completed-bar alert basis, Phase 5 portfolio tracker, Phase 6 advanced analysis & Signal Score consistency, Phase 7 backtester upgrades, Phase 8 provisional bar & AI layer, and Phase 9 rate limits, CORS, migrations, stale-cache fallback & sanitized exports (210 tests total, external sockets disabled):
 
 ```bash
 # Windows
@@ -374,8 +402,8 @@ Run the complete backend test suite covering mathematical indicator accuracy, fu
 pytest backend/tests -v
 ```
 
-### Frontend Unit & Component Tests (67 Tests — Vitest + RTL)
-Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A access key helpers, Phase 5 portfolio helpers, Phase 6 overlay persistence/tooltips/seasonality helpers, Phase 7 backtest grid/monthly/basket helpers, Phase 8 glossary completeness & provisional badges, disclaimers, and interactive widgets:
+### Frontend Unit & Component Tests (71 Tests — Vitest + RTL)
+Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A access key & alert basis helpers, Phase 5 portfolio helpers, Phase 6 overlay persistence/tooltips/seasonality helpers, Phase 7 backtest grid/monthly/basket helpers, Phase 8 glossary completeness & provisional badges, Phase 9 ErrorBoundary/404/stale banners, disclaimers, and interactive widgets:
 
 ```bash
 cd frontend
@@ -410,6 +438,12 @@ All endpoints are versioned under `/api/v1`:
 | `GET` | `/stocks/{ticker}/bull-bear?paraphrase=false` | Deterministic rule-based Bull vs Bear breakdown (+ optional validated paraphrase) |
 | `GET` | `/stocks/{ticker}/sentiment-trend` | Collected daily news sentiment snapshots (overall, company-specific, market-wide) |
 | `GET` | `/glossary` | Central indicator, Signal Score, and fundamental ratio glossary |
+| `POST` | `/exports/screener?fmt=xlsx\|csv` | Sanitized Excel/CSV export of screener results |
+| `POST` | `/exports/backtest?fmt=xlsx\|csv` | Sanitized Excel/CSV export of backtest trade ledger & monthly returns |
+| `GET` | `/exports/portfolio?fmt=xlsx\|csv` | Sanitized Excel/CSV export of portfolio holdings & transactions (access-key protected) |
+| `GET` | `/exports/fundamentals/{ticker}?fmt=xlsx\|csv` | Sanitized Excel/CSV export of fundamental ratios |
+| `GET` | `/health` & `/health/ready` | Liveness & DB/scheduler readiness probes |
+| `GET` | `/admin/status` | Protected system observability status (provider health, cache, DB stats, git commit) |
 | `POST` | `/stocks/{ticker}/predict` | Machine learning price forecast with confidence intervals |
 | `GET` | `/stocks/{ticker}/sentiment` | News headline sentiment polarity scores and distribution |
 | `GET` | `/stocks/{ticker}/insights` | Strictly grounded AI executive summary and catalysts |

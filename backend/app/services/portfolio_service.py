@@ -111,7 +111,7 @@ class PortfolioService:
                 inf = await data_service.get_ticker_info(t)
                 dfs[t] = df
                 info_map[t] = inf
-            except Exception as e:
+            except Exception:
                 pass
 
         if len(dfs) < 2:

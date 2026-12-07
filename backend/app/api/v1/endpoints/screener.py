@@ -11,6 +11,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.security import require_access_key
 from backend.app.db.database import get_db
 from backend.app.schemas.screener import (
     SCREENER_FIELD_SPECS,
@@ -52,16 +53,20 @@ async def get_screener_fields():
     return [ScreenerFieldSpec(**spec) for spec in SCREENER_FIELD_SPECS.values()]
 
 
-@router.post("/refresh", response_model=ScreenerStatusResponse)
+@router.post("/refresh", response_model=ScreenerStatusResponse, dependencies=[Depends(require_access_key)])
 async def refresh_screener_snapshot(
     req: ScreenerRefreshRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    """Starts an asynchronous snapshot refresh job for the specified universe."""
+    """Starts an asynchronous snapshot refresh job for the specified universe (protected by access key when set)."""
     if not load_universe(req.universe):
         raise HTTPException(status_code=404, detail=f"Unknown universe '{req.universe}'")
+    if screener_service.is_refresh_running(req.universe):
+        raise HTTPException(status_code=409, detail=f"A refresh job for '{req.universe}' is already running.")
     try:
         return await screener_service.start_refresh(req.universe, db)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Failed to start screener refresh for %s: %s", req.universe, exc, exc_info=True)
         raise HTTPException(status_code=500, detail=f"Failed to start refresh: {exc}")

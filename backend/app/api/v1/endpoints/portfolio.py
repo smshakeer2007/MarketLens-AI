@@ -127,6 +127,12 @@ async def preview_broker_csv(
     db: AsyncSession = Depends(get_db),
 ):
     """Parses a broker holdings CSV in memory, auto-detects columns, validates rows, and flags duplicates."""
+    from backend.app.core.config import settings
+    if len((req.csv_text or "").encode("utf-8")) > settings.MAX_CSV_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"CSV upload exceeds maximum size ({settings.MAX_CSV_UPLOAD_BYTES // 1024} KB).",
+        )
     try:
         return await portfolio_tracker_service.preview_csv(req, db)
     except ValueError as exc:

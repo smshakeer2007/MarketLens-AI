@@ -63,7 +63,9 @@ class ScreenerSnapshot(Base):
     # Price & technicals
     price = Column(Float, nullable=True)
     change_pct_1d = Column(Float, nullable=True)
-    signal_score = Column(Float, nullable=True)
+    signal_score = Column(Float, nullable=True)  # Default: completed daily bars basis
+    live_signal_score = Column(Float, nullable=True)  # Optional provisional live score when refreshed intraday
+    score_basis = Column(String(24), nullable=False, default="completed")
     rsi_14 = Column(Float, nullable=True)
     price_vs_sma50_pct = Column(Float, nullable=True)
     price_vs_sma200_pct = Column(Float, nullable=True)

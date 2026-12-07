@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Optional
 
 class RatioItem(BaseModel):
     key: str = ""
@@ -151,4 +151,6 @@ class StockFundamentalsResponse(BaseModel):
     combined_verdict: CombinedVerdict
     earnings_quality: EarningsQualityFlag = EarningsQualityFlag()
     last_refreshed: str
+    as_of: Optional[str] = None
+    is_stale: bool = False
     disclaimer: str

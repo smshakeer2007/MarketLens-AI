@@ -1,0 +1,9 @@
+target-version = "py312"
+line-length = 120
+
+[lint]
+select = ["E", "F", "W"]
+ignore = ["E501", "E741", "E402"]
+
+[lint.per-file-ignores]
+"backend/tests/*" = ["F401", "F841"]

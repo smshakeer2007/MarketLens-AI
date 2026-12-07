@@ -33,6 +33,7 @@ import {
   YAxis,
 } from 'recharts';
 import { AccessKeyGate } from '../components/AccessKeyGate';
+import { downloadPortfolioExport } from '../api/exports';
 import { searchStocks } from '../api/client';
 import {
   addPortfolioTransaction,
@@ -434,6 +435,14 @@ const PortfolioContent: React.FC = () => {
             className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-slate-700 dark:text-slate-200"
           >
             <Download className="w-3.5 h-3.5" /> Export JSON
+          </button>
+
+          <button
+            type="button"
+            onClick={() => downloadPortfolioExport('xlsx', baseCurrency || undefined)}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-slate-700 dark:text-slate-200"
+          >
+            <Download className="w-3.5 h-3.5" /> Excel
           </button>
 
           <select

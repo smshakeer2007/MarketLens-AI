@@ -26,6 +26,7 @@ import {
   runScreenerQuery,
 } from '../api/screener';
 import { ProvisionalBadge } from '../components/ProvisionalBadge';
+import { downloadScreenerExport } from '../api/exports';
 import type {
   FilterOperator,
   ScreenerFieldSpec,
@@ -388,6 +389,28 @@ export const ScreenerPage: React.FC = () => {
             <Download className="w-4 h-4" />
             CSV
           </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              downloadScreenerExport(
+                {
+                  universe,
+                  filters: appliedFilters,
+                  sort_by: sortBy,
+                  sort_dir: sortDir,
+                  page: 1,
+                  page_size: 100,
+                },
+                'xlsx'
+              )
+            }
+            disabled={!screenData?.items.length}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 text-slate-700 dark:text-slate-200 transition"
+          >
+            <Download className="w-4 h-4" />
+            Excel
+          </button>
         </div>
       </div>
 
@@ -704,6 +727,9 @@ export const ScreenerPage: React.FC = () => {
             Matched <strong>{screenData.total_matched}</strong> of{' '}
             <strong>{screenData.total_scanned}</strong> cached stocks in{' '}
             <strong>{screenData.universe_name}</strong>
+            <span className="ml-2 px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-300 text-[10px] font-semibold">
+              Scores basis: {screenData.score_basis === 'completed' ? 'Completed daily bars' : screenData.score_basis}
+            </span>
             {screenFetching && <span className="ml-2 text-blue-500 animate-pulse">Updating…</span>}
           </div>
           {screenData.missing_data_excluded_count > 0 && (
@@ -834,6 +860,14 @@ export const ScreenerPage: React.FC = () => {
                     <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
                       <span className="inline-flex items-center justify-end gap-1">
                         <span>{fmtNum(row.signal_score, '', 1)}</span>
+                        {row.live_signal_score !== null && row.live_signal_score !== undefined && (
+                          <span
+                            title={`Provisional live intraday Signal Score: ${row.live_signal_score.toFixed(1)}`}
+                            className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400"
+                          >
+                            Live {row.live_signal_score.toFixed(1)}
+                          </span>
+                        )}
                         {row.is_provisional && (
                           <ProvisionalBadge isProvisional={row.is_provisional} asOf={row.as_of} compact />
                         )}

@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Dict, Any, List, Optional
+from typing import List, Optional
 
 class PivotLevels(BaseModel):
     pivot: float

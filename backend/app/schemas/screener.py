@@ -187,6 +187,8 @@ class ScreenerStockRow(BaseModel):
     price: Optional[float] = None
     change_pct_1d: Optional[float] = None
     signal_score: Optional[float] = None
+    live_signal_score: Optional[float] = None
+    score_basis: str = "completed"
     rsi_14: Optional[float] = None
     price_vs_sma50_pct: Optional[float] = None
     price_vs_sma200_pct: Optional[float] = None
@@ -221,6 +223,7 @@ class ScreenerQueryResponse(BaseModel):
     constituent_note: Optional[str] = None
     snapshot_updated_at: Optional[str] = None
     snapshot_stale: bool = False
+    score_basis: str = "completed"
     refresh_in_progress: bool = False
     total_scanned: int
     total_matched: int

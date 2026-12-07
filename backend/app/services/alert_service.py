@@ -40,6 +40,7 @@ from backend.app.schemas.alerts import (
 )
 from backend.app.services.data_service import data_service
 from backend.app.services.indicator_service import IndicatorService
+from backend.app.services.market_hours import extract_last_bar_date, filter_completed_bars
 from backend.app.services.trend_service import TrendService
 
 logger = logging.getLogger(__name__)
@@ -209,7 +210,7 @@ def evaluate_alert(
             next_state,
         )
 
-    # 3. Signal Score crosses threshold (up or down)
+    # 3. Signal Score crosses threshold (up or down) — evaluated on COMPLETED daily bars
     if alert_type == "signal_score_cross":
         curr = market_data.get("signal_score")
         if curr is None:
@@ -217,8 +218,10 @@ def evaluate_alert(
         curr = float(curr)
         thr = float(params["threshold"])
         direction = params.get("direction", "up")
+        bar_date = market_data.get("completed_bar_date") or market_data.get("latest_bar_date")
+        date_suffix = f" (based on the close of {bar_date})" if bar_date else ""
         prev_val = state.get("last_value")
-        next_state = {"last_value": curr}
+        next_state = {"last_value": curr, "bar_date": bar_date}
         if prev_val is None:
             return AlertEvalResult(
                 triggered=False,
@@ -229,12 +232,19 @@ def evaluate_alert(
         crossed = (prev_val <= thr < curr) if direction == "up" else (prev_val >= thr > curr)
         return _finish(
             crossed,
-            f"{ticker} Signal Score crossed {direction} through {thr:+.1f} (from {prev_val:+.1f} to {curr:+.1f}).",
-            {"previous_signal_score": round(prev_val, 1), "signal_score": round(curr, 1), "threshold": thr, "direction": direction},
+            f"{ticker} Signal Score crossed {direction} through {thr:+.1f} (from {prev_val:+.1f} to {curr:+.1f}){date_suffix}.",
+            {
+                "previous_signal_score": round(prev_val, 1),
+                "signal_score": round(curr, 1),
+                "threshold": thr,
+                "direction": direction,
+                "bar_date": bar_date,
+                "evaluation_basis": "completed_daily_bars",
+            },
             next_state,
         )
 
-    # 4. RSI crosses overbought / oversold level
+    # 4. RSI crosses overbought / oversold level — evaluated on COMPLETED daily bars
     if alert_type == "rsi_cross":
         curr = market_data.get("rsi_14")
         if curr is None:
@@ -242,8 +252,10 @@ def evaluate_alert(
         curr = float(curr)
         level = float(params["level"])
         direction = params.get("direction", "down" if level <= 50 else "up")
+        bar_date = market_data.get("completed_bar_date") or market_data.get("latest_bar_date")
+        date_suffix = f" (based on the close of {bar_date})" if bar_date else ""
         prev_val = state.get("last_value")
-        next_state = {"last_value": curr}
+        next_state = {"last_value": curr, "bar_date": bar_date}
         if prev_val is None:
             return AlertEvalResult(
                 triggered=False,
@@ -254,12 +266,19 @@ def evaluate_alert(
         crossed = (prev_val <= level < curr) if direction == "up" else (prev_val >= level > curr)
         return _finish(
             crossed,
-            f"{ticker} RSI(14) crossed {direction} through {level:.1f} (from {prev_val:.1f} to {curr:.1f}).",
-            {"previous_rsi": round(prev_val, 2), "rsi_14": round(curr, 2), "level": level, "direction": direction},
+            f"{ticker} RSI(14) crossed {direction} through {level:.1f} (from {prev_val:.1f} to {curr:.1f}){date_suffix}.",
+            {
+                "previous_rsi": round(prev_val, 2),
+                "rsi_14": round(curr, 2),
+                "level": level,
+                "direction": direction,
+                "bar_date": bar_date,
+                "evaluation_basis": "completed_daily_bars",
+            },
             next_state,
         )
 
-    # 5. Golden cross / Death cross (SMA 50 vs SMA 200)
+    # 5. Golden cross / Death cross (SMA 50 vs SMA 200) — evaluated on COMPLETED daily bars
     if alert_type == "golden_death_cross":
         sma50 = market_data.get("sma_50")
         sma200 = market_data.get("sma_200")
@@ -267,12 +286,14 @@ def evaluate_alert(
             return AlertEvalResult(False, new_state=state, data_available=False, skip_reason="SMA 50/200 unavailable")
         curr_diff = float(sma50) - float(sma200)
         cross_type = params.get("cross_type", "golden_cross")
+        bar_date = market_data.get("completed_bar_date") or market_data.get("latest_bar_date")
+        date_suffix = f" (based on the close of {bar_date})" if bar_date else ""
         prev_diff = state.get("last_value")
         # If first check and prior bar's SMAs are available, allow detecting a fresh same-day cross
         if prev_diff is None and market_data.get("prev_sma_50") is not None and market_data.get("prev_sma_200") is not None:
             prev_diff = float(market_data["prev_sma_50"]) - float(market_data["prev_sma_200"])
 
-        next_state = {"last_value": round(curr_diff, 4)}
+        next_state = {"last_value": round(curr_diff, 4), "bar_date": bar_date}
         if prev_diff is None:
             return AlertEvalResult(False, new_state=next_state, skip_reason="Baseline SMA spread recorded")
         prev_diff = float(prev_diff)
@@ -284,30 +305,46 @@ def evaluate_alert(
             label = "Death Cross (SMA 50 crossed below SMA 200)"
         return _finish(
             crossed,
-            f"{ticker} registered a {label}: SMA50={sma50:.2f}, SMA200={sma200:.2f}.",
-            {"sma_50": round(float(sma50), 2), "sma_200": round(float(sma200), 2), "cross_type": cross_type},
+            f"{ticker} registered a {label}: SMA50={sma50:.2f}, SMA200={sma200:.2f}{date_suffix}.",
+            {
+                "sma_50": round(float(sma50), 2),
+                "sma_200": round(float(sma200), 2),
+                "cross_type": cross_type,
+                "bar_date": bar_date,
+                "evaluation_basis": "completed_daily_bars",
+            },
             next_state,
         )
 
-    # 6. Price crosses above/below SMA 50 or 200
+    # 6. Price crosses above/below SMA 50 or 200 — evaluated on COMPLETED daily bars
     if alert_type == "sma_cross":
         period = int(params.get("sma_period", 50))
         direction = params.get("direction", "up")
         sma_key = f"sma_{period}"
         sma_val = market_data.get(sma_key)
-        if price is None or sma_val is None:
+        close_for_sma = market_data.get("completed_close", price)
+        if close_for_sma is None or sma_val is None:
             return AlertEvalResult(False, new_state=state, data_available=False, skip_reason=f"Price or SMA {period} unavailable")
-        curr_diff = float(price) - float(sma_val)
+        bar_date = market_data.get("completed_bar_date") or market_data.get("latest_bar_date")
+        date_suffix = f" (based on the close of {bar_date})" if bar_date else ""
+        curr_diff = float(close_for_sma) - float(sma_val)
         prev_diff = state.get("last_value")
-        next_state = {"last_value": round(curr_diff, 4), "last_price": float(price), "last_sma": float(sma_val)}
+        next_state = {"last_value": round(curr_diff, 4), "last_price": float(close_for_sma), "last_sma": float(sma_val), "bar_date": bar_date}
         if prev_diff is None:
             return AlertEvalResult(False, new_state=next_state, skip_reason=f"Baseline price vs SMA {period} recorded")
         prev_diff = float(prev_diff)
         crossed = (prev_diff <= 0 < curr_diff) if direction == "up" else (prev_diff >= 0 > curr_diff)
         return _finish(
             crossed,
-            f"{ticker} price ({price:.2f}) crossed {direction} {'above' if direction == 'up' else 'below'} SMA {period} ({sma_val:.2f}).",
-            {"price": round(float(price), 2), sma_key: round(float(sma_val), 2), "sma_period": period, "direction": direction},
+            f"{ticker} close ({close_for_sma:.2f}) crossed {direction} {'above' if direction == 'up' else 'below'} SMA {period} ({sma_val:.2f}){date_suffix}.",
+            {
+                "price": round(float(close_for_sma), 2),
+                sma_key: round(float(sma_val), 2),
+                "sma_period": period,
+                "direction": direction,
+                "bar_date": bar_date,
+                "evaluation_basis": "completed_daily_bars",
+            },
             next_state,
         )
 
@@ -468,10 +505,19 @@ def _fetch_calendar_dates_sync(ticker: str) -> Tuple[Optional[str], Optional[str
     return next_earnings, next_dividend
 
 
-async def fetch_ticker_alert_data(ticker: str, need_calendar: bool = False) -> Dict[str, Any]:
+async def fetch_ticker_alert_data(
+    ticker: str,
+    need_calendar: bool = False,
+    now_utc: Optional[datetime.datetime] = None,
+) -> Dict[str, Any]:
     """
     Fetches 1Y daily history via cached data_service and computes all alert metrics
     for a single ticker. Called at most ONCE per ticker per check cycle.
+
+    - Live price & 52-week high/low use all bars (including intraday bar).
+    - Derived indicator alerts (Signal Score, RSI, Golden/Death Cross, SMA Cross)
+      use COMPLETED daily bars only via `filter_completed_bars` so mid-session
+      ticks cannot trigger unstable indicator alerts.
     """
     df = await data_service.get_history_df(ticker, range_val="1y", interval="1d")
     if df is None or df.empty or len(df) < 2:
@@ -488,18 +534,27 @@ async def fetch_ticker_alert_data(ticker: str, need_calendar: bool = False) -> D
     low_52w = float(low.min())
     pct_hi = round(((price - high_52w) / high_52w) * 100.0, 2) if high_52w > 0 else None
     pct_lo = round(((price - low_52w) / low_52w) * 100.0, 2) if low_52w > 0 else None
+    live_bar_date = extract_last_bar_date(clean)
 
-    sma50_s = close.rolling(50).mean()
-    sma200_s = close.rolling(200).mean()
-    sma_50 = float(sma50_s.iloc[-1]) if len(close) >= 50 and pd.notna(sma50_s.iloc[-1]) else None
-    prev_sma_50 = float(sma50_s.iloc[-2]) if len(close) >= 51 and pd.notna(sma50_s.iloc[-2]) else None
-    sma_200 = float(sma200_s.iloc[-1]) if len(close) >= 200 and pd.notna(sma200_s.iloc[-1]) else None
-    prev_sma_200 = float(sma200_s.iloc[-2]) if len(close) >= 201 and pd.notna(sma200_s.iloc[-2]) else None
+    # Completed daily bars only for indicator-derived alerts
+    completed_df, is_provisional = filter_completed_bars(clean, ticker, now_utc=now_utc)
+    if completed_df is None or len(completed_df) < 2:
+        completed_df = clean
+    comp_close_s = completed_df["Close"].astype(float)
+    completed_close = float(comp_close_s.iloc[-1])
+    completed_bar_date = extract_last_bar_date(completed_df)
+
+    sma50_s = comp_close_s.rolling(50).mean()
+    sma200_s = comp_close_s.rolling(200).mean()
+    sma_50 = float(sma50_s.iloc[-1]) if len(comp_close_s) >= 50 and pd.notna(sma50_s.iloc[-1]) else None
+    prev_sma_50 = float(sma50_s.iloc[-2]) if len(comp_close_s) >= 51 and pd.notna(sma50_s.iloc[-2]) else None
+    sma_200 = float(sma200_s.iloc[-1]) if len(comp_close_s) >= 200 and pd.notna(sma200_s.iloc[-1]) else None
+    prev_sma_200 = float(sma200_s.iloc[-2]) if len(comp_close_s) >= 201 and pd.notna(sma200_s.iloc[-2]) else None
 
     rsi_14: Optional[float] = None
     signal_score: Optional[float] = None
-    if len(clean) >= 35:
-        ind_df = clean.copy()
+    if len(completed_df) >= 35:
+        ind_df = completed_df.copy()
         if "Date" not in ind_df.columns:
             ind_df = ind_df.reset_index()
             first_col = ind_df.columns[0]
@@ -523,6 +578,10 @@ async def fetch_ticker_alert_data(ticker: str, need_calendar: bool = False) -> D
     return {
         "price": round(price, 2),
         "prev_price": round(prev_price, 2),
+        "completed_close": round(completed_close, 2),
+        "completed_bar_date": completed_bar_date,
+        "live_bar_date": live_bar_date,
+        "is_provisional": is_provisional,
         "signal_score": signal_score,
         "rsi_14": rsi_14,
         "sma_50": round(sma_50, 2) if sma_50 is not None else None,
@@ -821,7 +880,10 @@ class AlertService:
             for ticker, ticker_alerts in by_ticker.items():
                 need_cal = any(a.alert_type == "earnings_dividend_within_days" for a in ticker_alerts)
                 try:
-                    market_data = await fetch_ticker_alert_data(ticker, need_calendar=need_cal)
+                    if now_utc is not None:
+                        market_data = await fetch_ticker_alert_data(ticker, need_calendar=need_cal, now_utc=now_utc)
+                    else:
+                        market_data = await fetch_ticker_alert_data(ticker, need_calendar=need_cal)
                 except Exception as exc:
                     logger.warning("Alert cycle: failed to fetch data for %s: %s", ticker, exc)
                     errors.append(AlertTickerError(ticker=ticker, reason=str(exc)))

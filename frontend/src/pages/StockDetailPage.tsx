@@ -12,6 +12,7 @@ import { AIInsightsPanel } from '../components/AIInsightsPanel';
 import { NewsSentimentPanel } from '../components/NewsSentimentPanel';
 import { RelativeStrengthChart } from '../components/RelativeStrengthChart';
 import { PeerSelector } from '../components/PeerSelector';
+import { StaleDataBanner } from '../components/StaleDataBanner';
 // Heavy tabs & Phase 6 widgets are lazy-loaded to keep StockDetailPage bundle lean
 const FundamentalsTab = React.lazy(() =>
   import('../components/FundamentalsTab').then((m) => ({ default: m.FundamentalsTab }))
@@ -246,6 +247,10 @@ export const StockDetailPage: React.FC = () => {
       {/* Loaded State */}
       {!isLoading && !isError && info && history && indicators && (
         <>
+          <StaleDataBanner
+            isStale={Boolean(info.is_stale || history.is_stale || trend?.is_stale)}
+            asOf={info.as_of || history.as_of || trend?.as_of}
+          />
           {/* Real-time Header */}
           <StockHeader 
             info={info} 

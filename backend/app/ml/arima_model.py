@@ -1,7 +1,7 @@
 import logging
 import numpy as np
 import pandas as pd
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any
 from statsmodels.tsa.arima.model import ARIMA
 from backend.app.ml.evaluation import ModelEvaluator
 
@@ -35,7 +35,7 @@ class ARIMAForecaster:
         log_train = np.log(train_prices)
         val_model = ARIMA(log_train, order=(1, 1, 1))
         val_fit = val_model.fit()
-        
+
         # Forecast test_size steps ahead
         val_forecast_res = val_fit.get_forecast(steps=test_size)
         val_pred_log = val_forecast_res.predicted_mean
@@ -58,7 +58,7 @@ class ARIMAForecaster:
         se_log = forecast_res.se_mean
 
         pred_prices = np.exp(pred_log)
-        
+
         # Normal quantiles: 80% CI -> z = 1.282, 95% CI -> z = 1.960
         ci_80_lower = np.exp(pred_log - 1.282 * se_log)
         ci_80_upper = np.exp(pred_log + 1.282 * se_log)

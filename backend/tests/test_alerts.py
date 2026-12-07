@@ -385,3 +385,93 @@ class TestAlertsAPICRUD:
         finally:
             app.dependency_overrides.pop(get_db, None)
             await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_part_a_indicator_alerts_ignore_partial_intraday_bar_but_price_uses_live():
+    """
+    PART A regression test:
+    - An intraday partial bar that spikes Signal Score / RSI while the exchange is open
+      must NOT trigger `signal_score_cross` or `rsi_cross` (evaluated on completed bars only).
+    - Once the same bar is completed (after market close), the alert DOES trigger and
+      records `bar_date` + "based on the close of YYYY-MM-DD".
+    - `price_above` alerts continue to use live intraday price.
+    """
+    import numpy as np
+    import pandas as pd
+    from unittest.mock import patch
+    from backend.app.services.alert_service import fetch_ticker_alert_data
+
+    # 80 business days ending 2026-12-07; prior 79 days flat/declining, last bar (today) huge spike
+    dates = pd.bdate_range(end=pd.Timestamp("2026-12-07"), periods=80)
+    closes = np.linspace(120.0, 100.0, 79).tolist() + [145.0]
+    df = pd.DataFrame(
+        {
+            "Date": dates,
+            "Open": [c - 0.5 for c in closes],
+            "High": [c + 1.0 for c in closes],
+            "Low": [c - 1.0 for c in closes],
+            "Close": closes,
+            "Volume": [500_000.0] * 80,
+        }
+    )
+
+    # NSE open at 11:00 IST on 2026-12-07 -> 05:30 UTC (today's bar is provisional!)
+    nse_open_utc = datetime.datetime(2026, 12, 7, 5, 30, tzinfo=datetime.timezone.utc)
+    # NSE closed at 16:30 IST on 2026-12-07 -> 11:00 UTC (today's bar is completed!)
+    nse_closed_utc = datetime.datetime(2026, 12, 7, 11, 0, tzinfo=datetime.timezone.utc)
+
+    with patch("backend.app.services.alert_service.data_service.get_history_df", new=AsyncMock(return_value=df)):
+        md_open = await fetch_ticker_alert_data("DEMO.NS", now_utc=nse_open_utc)
+        md_closed = await fetch_ticker_alert_data("DEMO.NS", now_utc=nse_closed_utc)
+
+    # Price uses live intraday bar (145.0) in both cases
+    assert md_open["price"] == 145.0
+    assert md_open["is_provisional"] is True
+    assert md_open["completed_bar_date"] == "2026-12-04"
+
+    assert md_closed["price"] == 145.0
+    assert md_closed["is_provisional"] is False
+    assert md_closed["completed_bar_date"] == "2026-12-07"
+
+    # Indicator scores must reflect completed bar (negative/low) during open, and jump once closed
+    assert md_open["signal_score"] < 0
+    assert md_closed["signal_score"] > 20
+    assert md_open["rsi_14"] < 50
+    assert md_closed["rsi_14"] > 60
+
+    # Price-above alert triggers immediately on live price (145.0 >= 140)
+    res_price = evaluate_alert(
+        "DEMO.NS",
+        "price_above",
+        {"threshold": 140.0},
+        md_open,
+        prev_state={"last_value": 100.0, "condition_met": False},
+        now_utc=nse_open_utc,
+    )
+    assert res_price.triggered is True
+
+    # Signal Score cross up through +10 does NOT trigger on intraday bar
+    res_sig_open = evaluate_alert(
+        "DEMO.NS",
+        "signal_score_cross",
+        {"threshold": 10.0, "direction": "up"},
+        md_open,
+        prev_state={"last_value": -40.0},
+        now_utc=nse_open_utc,
+    )
+    assert res_sig_open.triggered is False
+
+    # Same Signal Score cross DOES trigger once the 2026-12-07 bar is completed
+    res_sig_closed = evaluate_alert(
+        "DEMO.NS",
+        "signal_score_cross",
+        {"threshold": 10.0, "direction": "up"},
+        md_closed,
+        prev_state=res_sig_open.new_state,
+        now_utc=nse_closed_utc,
+    )
+    assert res_sig_closed.triggered is True
+    assert res_sig_closed.trigger_values["bar_date"] == "2026-12-07"
+    assert res_sig_closed.trigger_values["evaluation_basis"] == "completed_daily_bars"
+    assert "based on the close of 2026-12-07" in res_sig_closed.message

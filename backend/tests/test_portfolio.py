@@ -12,7 +12,7 @@ def create_sample_df(n=100, trend="up"):
         prices = [100.0 * (1.002 ** i) + (i % 3) for i in range(n)]
     else:
         prices = [100.0 * (0.998 ** i) - (i % 2) for i in range(n)]
-    
+
     df = pd.DataFrame({
         "Date": dates,
         "Open": [p - 0.5 for p in prices],
@@ -38,15 +38,15 @@ def test_risk_metrics():
 def test_market_aware_risk_free_rate():
     from backend.app.core.config import settings
     df = create_sample_df(100, trend="up")
-    
+
     # 1. US ticker defaults to 4.5%
     us_metrics = portfolio_service.calculate_risk_metrics(df, ticker="AAPL")
     assert us_metrics["risk_free_rate_used"] == round(settings.RISK_FREE_RATE_US * 100.0, 2)
-    
+
     # 2. Indian ticker (.NS) defaults to 6.75%
     india_metrics = portfolio_service.calculate_risk_metrics(df, ticker="NRBBEARING.NS")
     assert india_metrics["risk_free_rate_used"] == round(settings.RISK_FREE_RATE_INDIA * 100.0, 2)
-    
+
     # 3. For positive return, Indian Sharpe must be strictly lower than US Sharpe due to higher hurdle rate
     assert india_metrics["sharpe_ratio"] < us_metrics["sharpe_ratio"]
 
@@ -81,7 +81,7 @@ def test_rolling_scores_and_backtest_logic():
 async def test_watchlist_crud_endpoints():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         test_ticker = "TEST_TICKER_X"
-        
+
         # 1. Add to watchlist
         add_res = await ac.post("/api/v1/watchlist", json={
             "ticker": test_ticker,

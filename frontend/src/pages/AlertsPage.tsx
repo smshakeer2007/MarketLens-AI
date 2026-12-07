@@ -32,6 +32,7 @@ import type { StockSearchItem } from '../types';
 import {
   ALERT_TYPE_LABELS,
   describeAlertCondition,
+  getAlertEvaluationBasis,
   validateAlertForm,
 } from '../utils/alertsUtils';
 
@@ -417,6 +418,15 @@ const AlertsContent: React.FC = () => {
                 </option>
               ))}
             </select>
+            <span
+              className={`mt-1 inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                getAlertEvaluationBasis(alertType).isCompletedBars
+                  ? 'bg-blue-500/15 text-blue-600 dark:text-blue-300'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Basis: {getAlertEvaluationBasis(alertType).label}
+            </span>
           </div>
 
           {/* Type-specific Parameter Controls */}
@@ -701,6 +711,15 @@ const AlertsContent: React.FC = () => {
                           </span>
                           <span className="text-[10px] text-slate-400">
                             {a.one_shot ? 'One-shot' : `Repeating (${a.cooldown_minutes}m cooldown)`}
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                              getAlertEvaluationBasis(a.alert_type).isCompletedBars
+                                ? 'bg-blue-500/15 text-blue-600 dark:text-blue-300'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {getAlertEvaluationBasis(a.alert_type).label}
                           </span>
                         </div>
                         <div className="text-xs font-medium text-slate-700 dark:text-slate-200 mt-0.5">

@@ -1,6 +1,5 @@
-import numpy as np
 import pandas as pd
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 from backend.app.services.indicator_service import IndicatorService
 
 class TrendService:

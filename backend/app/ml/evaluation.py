@@ -33,7 +33,7 @@ class ModelEvaluator:
         errors = y_true - y_pred
         mae = float(np.mean(np.abs(errors)))
         rmse = float(np.sqrt(np.mean(errors ** 2)))
-        
+
         # MAPE with non-zero guard
         non_zero = y_true != 0
         if np.any(non_zero):

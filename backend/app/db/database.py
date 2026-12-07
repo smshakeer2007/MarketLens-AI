@@ -1,12 +1,19 @@
+import os
+from typing import Any, Dict
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import declarative_base
+
 from backend.app.core.config import settings
+from backend.app.db.migrations import run_versioned_migrations
+
+_is_sqlite = "sqlite" in settings.DATABASE_URL.lower()
+_connect_args = {"check_same_thread": False} if _is_sqlite else {}
 
 engine = create_async_engine(
     settings.DATABASE_URL,
     echo=settings.DEBUG,
-    connect_args={"check_same_thread": False}
+    connect_args=_connect_args,
 )
 
 AsyncSessionLocal = async_sessionmaker(
@@ -14,10 +21,11 @@ AsyncSessionLocal = async_sessionmaker(
     class_=AsyncSession,
     expire_on_commit=False,
     autocommit=False,
-    autoflush=False
+    autoflush=False,
 )
 
 Base = declarative_base()
+
 
 async def get_db():
     async with AsyncSessionLocal() as session:
@@ -30,22 +38,63 @@ async def get_db():
         finally:
             await session.close()
 
-async def init_db():
+
+async def init_db() -> int:
     # Ensure all ORM models are registered on Base.metadata before create_all
     import backend.app.db.models  # noqa: F401
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        # Lightweight additive migration for existing SQLite databases
-        if "sqlite" in settings.DATABASE_URL:
-            res = await conn.execute(text("PRAGMA table_info(screener_snapshots)"))
-            existing_cols = {row[1] for row in res.fetchall()}
-            if existing_cols:
-                if "earnings_quality_warning" not in existing_cols:
-                    await conn.execute(
-                        text("ALTER TABLE screener_snapshots ADD COLUMN earnings_quality_warning BOOLEAN NOT NULL DEFAULT 0")
-                    )
-                if "earnings_quality_note" not in existing_cols:
-                    await conn.execute(
-                        text("ALTER TABLE screener_snapshots ADD COLUMN earnings_quality_note VARCHAR(512)")
-                    )
+        dialect = conn.dialect.name
+        return await run_versioned_migrations(conn, dialect)
 
+
+async def check_db_ready() -> bool:
+    try:
+        async with AsyncSessionLocal() as session:
+            await session.execute(text("SELECT 1"))
+        return True
+    except Exception:
+        return False
+
+
+async def get_db_stats() -> Dict[str, Any]:
+    tables = [
+        "watchlist_items",
+        "cached_price_data",
+        "screener_snapshots",
+        "alerts",
+        "alert_events",
+        "portfolio_holdings",
+        "portfolio_transactions",
+        "news_sentiment_snapshots",
+    ]
+    row_counts: Dict[str, int] = {}
+    schema_ver = 0
+    try:
+        async with AsyncSessionLocal() as session:
+            for tbl in tables:
+                try:
+                    res = await session.execute(text(f"SELECT COUNT(*) FROM {tbl}"))
+                    row_counts[tbl] = int(res.scalar() or 0)
+                except Exception:
+                    row_counts[tbl] = -1
+            try:
+                res_v = await session.execute(text("SELECT MAX(version) FROM schema_version"))
+                schema_ver = int(res_v.scalar() or 0)
+            except Exception:
+                schema_ver = 0
+    except Exception:
+        pass
+
+    db_size_bytes: int | None = None
+    if _is_sqlite and ":///" in settings.DATABASE_URL:
+        path_part = settings.DATABASE_URL.split(":///", 1)[1].split("?", 1)[0]
+        if path_part and path_part != ":memory:" and os.path.exists(path_part):
+            db_size_bytes = os.path.getsize(path_part)
+
+    return {
+        "dialect": "sqlite" if _is_sqlite else settings.DATABASE_URL.split(":", 1)[0],
+        "schema_version": schema_ver,
+        "db_size_bytes": db_size_bytes,
+        "row_counts": row_counts,
+    }

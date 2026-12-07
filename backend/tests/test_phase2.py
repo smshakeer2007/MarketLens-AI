@@ -65,7 +65,8 @@ class TestPeerService:
 
     def test_all_peer_map_tickers_well_formed(self):
         """Every ticker in peer_map.json must be well-formed, deduplicated, and non-OTC."""
-        import json, re
+        import json
+        import re
         from pathlib import Path
         p = Path(__file__).parent.parent / "app" / "data" / "peer_map.json"
         data = json.loads(p.read_text(encoding="utf-8"))

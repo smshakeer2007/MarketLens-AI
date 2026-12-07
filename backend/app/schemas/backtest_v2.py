@@ -9,7 +9,7 @@ Exact 1:1 canonical field names shared with frontend/src/types/backtestV2.ts.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Literal, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
 from backend.app.schemas.portfolio import BacktestRequest

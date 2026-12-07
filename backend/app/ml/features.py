@@ -1,7 +1,6 @@
 import numpy as np
 import pandas as pd
-from typing import Tuple, List, Dict, Any
-from sklearn.preprocessing import StandardScaler
+from typing import Tuple
 from backend.app.services.indicator_service import IndicatorService
 
 class FeaturePipeline:
@@ -58,10 +57,10 @@ class FeaturePipeline:
 
         # Drop NaN rows caused by rolling windows and shift
         valid_idx = features.dropna().index.intersection(target.dropna().index)
-        
+
         X = features.loc[valid_idx]
         y = target.loc[valid_idx]
-        
+
         return X, y
 
     @classmethod

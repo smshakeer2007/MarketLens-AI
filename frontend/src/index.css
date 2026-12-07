@@ -6,6 +6,15 @@
   body {
     @apply bg-slate-50 text-slate-900 dark:bg-fintech-dark dark:text-slate-100 transition-colors duration-200 antialiased font-sans;
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: 2px;
+  }
 }
 
 /* Custom scrollbars */

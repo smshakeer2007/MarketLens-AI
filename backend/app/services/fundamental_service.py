@@ -3,7 +3,6 @@ import logging
 from datetime import datetime
 from typing import Dict, Any, List, Optional
 import numpy as np
-import pandas as pd
 
 from backend.app.services.data_service import data_service
 from backend.app.services.indicator_service import IndicatorService
@@ -165,12 +164,6 @@ class FundamentalService:
 
         # Check non-operating / security gains as a share of Net Income
         non_op_share_pct: Optional[float] = None
-        gain_keys = [
-            "Gain On Sale Of Security",
-            "Other Non Operating Income Expenses",
-            "Other Income Expense",
-            "Special Income Charges",
-        ]
 
         def _compute_non_op_share(stmt: Dict[str, Any], take_n: int) -> Optional[float]:
             if not stmt:
@@ -912,7 +905,6 @@ class FundamentalService:
         else:
             cat = "Stressed"
 
-        coverage = "limited (financial sector)" if is_financial else "full"
         coverage_note = "Financial sector valuation and solvency metrics have been adapted with limited coverage" if is_financial else None
         methodology = (
             "Multi-factor fundamental scoring framework assessing Profitability (ROE, margins), "
@@ -1001,9 +993,9 @@ class FundamentalService:
         financials = raw_data.get("financials", {})
         quarterly_financials = raw_data.get("quarterly_financials", {})
         balance_sheet = raw_data.get("balance_sheet", {})
-        quarterly_balance_sheet = raw_data.get("quarterly_balance_sheet", {})
+        raw_data.get("quarterly_balance_sheet", {})
         cashflow = raw_data.get("cashflow", {})
-        quarterly_cashflow = raw_data.get("quarterly_cashflow", {})
+        raw_data.get("quarterly_cashflow", {})
         last_refreshed = raw_data.get("last_refreshed", datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"))
 
         sector = info.get("sector", "N/A")
@@ -1461,6 +1453,8 @@ class FundamentalService:
             combined_verdict=combined_verdict,
             earnings_quality=earnings_quality,
             last_refreshed=last_refreshed,
+            as_of=raw_data.get("as_of") or last_refreshed,
+            is_stale=bool(raw_data.get("is_stale", False)),
             disclaimer=disclaimer
         )
 

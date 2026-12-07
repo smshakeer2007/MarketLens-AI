@@ -1,7 +1,7 @@
 import logging
 import numpy as np
 import pandas as pd
-from typing import Dict, Any, List
+from typing import Dict, Any
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.preprocessing import StandardScaler
 from backend.app.ml.features import FeaturePipeline
@@ -58,7 +58,7 @@ class RandomForestForecaster:
         # 3. Multi-Step Ahead Forecasting
         # Start from latest real feature vector and price
         sim_df = df.copy()
-        current_close = float(df["Close"].iloc[-1])
+        float(df["Close"].iloc[-1])
 
         forecast_prices = []
         for step in range(1, horizon + 1):
@@ -93,7 +93,7 @@ class RandomForestForecaster:
             p = forecast_prices[i]
             # Uncertainty expands as sqrt of step
             step_uncertainty = residual_std * np.sqrt(i + 1)
-            
+
             ci_80_lower = max(p - 1.282 * step_uncertainty, 0.01)
             ci_80_upper = p + 1.282 * step_uncertainty
             ci_95_lower = max(p - 1.960 * step_uncertainty, 0.01)

@@ -1,25 +1,67 @@
-import json
 import logging
-from datetime import datetime, timedelta
-from typing import Dict, Any, List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+
 import pandas as pd
-from sqlalchemy import select, and_
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import settings
+from backend.app.db.models import CachedPriceData
 from backend.app.providers.base import BaseDataProvider
 from backend.app.providers.yfinance_provider import YFinanceProvider
-from backend.app.db.models import CachedPriceData
 
 logger = logging.getLogger(__name__)
 
+
+def _iso_utc(dt: datetime) -> str:
+    if dt.tzinfo is None:
+        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 class DataService:
-    """Orchestrates data fetching, caching, provider fallback, and transformations."""
+    """Orchestrates data fetching, caching, stale-cache fallback, and provider telemetry."""
 
     def __init__(self, provider: Optional[BaseDataProvider] = None):
         self.provider = provider or YFinanceProvider()
-        # In-memory LRU cache for ultra-fast repeated dashboard requests
         self._memory_cache: Dict[str, Dict[str, Any]] = {}
+        self._info_cache: Dict[str, Dict[str, Any]] = {}
+
+        # Provider & cache telemetry for /admin/status
+        self.cache_hits: int = 0
+        self.cache_misses: int = 0
+        self.provider_success_count: int = 0
+        self.provider_error_count: int = 0
+        self.last_success_at: Optional[str] = None
+        self.last_error_at: Optional[str] = None
+        self.last_error_message: Optional[str] = None
+
+    def _record_success(self) -> None:
+        self.provider_success_count += 1
+        self.last_success_at = _iso_utc(datetime.now(timezone.utc))
+
+    def _record_error(self, exc: Exception) -> None:
+        self.provider_error_count += 1
+        self.last_error_at = _iso_utc(datetime.now(timezone.utc))
+        self.last_error_message = str(exc)[:200]
+
+    def get_provider_health(self) -> Dict[str, Any]:
+        total = self.cache_hits + self.cache_misses
+        hit_rate = round((self.cache_hits / total) * 100.0, 1) if total > 0 else None
+        return {
+            "provider": type(self.provider).__name__,
+            "status": "degraded" if (self.provider_error_count > 0 and self.last_error_at and (not self.last_success_at or self.last_error_at > self.last_success_at)) else "healthy",
+            "last_success_at": self.last_success_at,
+            "last_error_at": self.last_error_at,
+            "last_error_message": self.last_error_message,
+            "success_count": self.provider_success_count,
+            "error_count": self.provider_error_count,
+            "cache_hits": self.cache_hits,
+            "cache_misses": self.cache_misses,
+            "cache_hit_rate_pct": hit_rate,
+            "memory_cache_entries": len(self._memory_cache) + len(self._info_cache),
+        }
 
     def _get_cache_key(self, ticker: str, range_val: str, interval: str) -> str:
         return f"{ticker.upper()}:{range_val.lower()}:{interval.lower()}"
@@ -29,27 +71,34 @@ class DataService:
         ticker: str,
         range_val: str = "1y",
         interval: str = "1d",
-        db: Optional[AsyncSession] = None
+        db: Optional[AsyncSession] = None,
     ) -> pd.DataFrame:
         cache_key = self._get_cache_key(ticker, range_val, interval)
         now = datetime.utcnow()
         is_short_term = range_val.lower() in ["1d", "5d", "1m", "3m"] or interval.lower() in ["1m", "5m", "15m", "1h"]
         memory_ttl = 30 if is_short_term else settings.CACHE_EXPIRATION_SECONDS
 
-        # 1. Check in-memory cache
+        # 1. Check fresh in-memory cache
+        expired_mem_entry: Optional[Dict[str, Any]] = None
         if cache_key in self._memory_cache:
             entry = self._memory_cache[cache_key]
             if now - entry["timestamp"] < timedelta(seconds=memory_ttl):
-                return entry["df"].copy()
+                self.cache_hits += 1
+                out = entry["df"].copy()
+                out.attrs["is_stale"] = False
+                out.attrs["as_of"] = _iso_utc(entry["timestamp"])
+                return out
+            expired_mem_entry = entry
 
-        # 2. Check Database cache if DB session provided
+        # 2. Check fresh DB cache if DB session provided
+        expired_db_row: Optional[CachedPriceData] = None
         if db:
             try:
                 stmt = select(CachedPriceData).where(
                     and_(
                         CachedPriceData.ticker == ticker.upper(),
                         CachedPriceData.range_param == range_val.lower(),
-                        CachedPriceData.interval_param == interval.lower()
+                        CachedPriceData.interval_param == interval.lower(),
                     )
                 )
                 res = await db.execute(stmt)
@@ -57,24 +106,48 @@ class DataService:
                 if cached_row and cached_row.updated_at:
                     ttl_seconds = settings.HISTORICAL_CACHE_EXPIRATION_SECONDS if range_val in ["1y", "5y", "max"] else settings.CACHE_EXPIRATION_SECONDS
                     if now - cached_row.updated_at < timedelta(seconds=ttl_seconds):
-                        records = cached_row.data
-                        df = pd.DataFrame(records)
+                        self.cache_hits += 1
+                        df = pd.DataFrame(cached_row.data)
                         df["Date"] = pd.to_datetime(df["Date"])
-                        self._memory_cache[cache_key] = {"df": df, "timestamp": now}
-                        return df
+                        self._memory_cache[cache_key] = {"df": df, "timestamp": cached_row.updated_at}
+                        out = df.copy()
+                        out.attrs["is_stale"] = False
+                        out.attrs["as_of"] = _iso_utc(cached_row.updated_at)
+                        return out
+                    expired_db_row = cached_row
             except Exception as e:
-                logger.warning(f"Error querying price cache: {e}")
+                logger.warning("Error querying price cache: %s", e)
 
-        # 3. Fetch from provider
-        df = await self.provider.get_history(ticker, range_val, interval)
-        
+        self.cache_misses += 1
+
+        # 3. Fetch from provider with stale-cache fallback on failure
+        try:
+            df = await self.provider.get_history(ticker, range_val, interval)
+            self._record_success()
+        except Exception as exc:
+            self._record_error(exc)
+            logger.warning("Provider get_history failed for %s (%s); checking stale cache", ticker, exc)
+            if expired_mem_entry is not None:
+                stale_df = expired_mem_entry["df"].copy()
+                stale_df.attrs["is_stale"] = True
+                stale_df.attrs["as_of"] = _iso_utc(expired_mem_entry["timestamp"])
+                return stale_df
+            if expired_db_row is not None and expired_db_row.data:
+                stale_df = pd.DataFrame(expired_db_row.data)
+                stale_df["Date"] = pd.to_datetime(stale_df["Date"])
+                stale_df.attrs["is_stale"] = True
+                stale_df.attrs["as_of"] = _iso_utc(expired_db_row.updated_at)
+                return stale_df
+            raise
+
         # 4. Save to in-memory cache
         self._memory_cache[cache_key] = {"df": df, "timestamp": now}
+        df.attrs["is_stale"] = False
+        df.attrs["as_of"] = _iso_utc(now)
 
         # 5. Save to DB cache asynchronously if available
         if db:
             try:
-                # Convert date to string for JSON serialization
                 export_df = df.copy()
                 export_df["Date"] = export_df["Date"].dt.strftime("%Y-%m-%d %H:%M:%S")
                 json_data = export_df.to_dict(orient="records")
@@ -83,7 +156,7 @@ class DataService:
                     and_(
                         CachedPriceData.ticker == ticker.upper(),
                         CachedPriceData.range_param == range_val.lower(),
-                        CachedPriceData.interval_param == interval.lower()
+                        CachedPriceData.interval_param == interval.lower(),
                     )
                 )
                 res = await db.execute(stmt)
@@ -92,34 +165,70 @@ class DataService:
                     cached_row.data = json_data
                     cached_row.updated_at = now
                 else:
-                    new_cache = CachedPriceData(
-                        ticker=ticker.upper(),
-                        range_param=range_val.lower(),
-                        interval_param=interval.lower(),
-                        data=json_data,
-                        updated_at=now
+                    db.add(
+                        CachedPriceData(
+                            ticker=ticker.upper(),
+                            range_param=range_val.lower(),
+                            interval_param=interval.lower(),
+                            data=json_data,
+                            updated_at=now,
+                        )
                     )
-                    db.add(new_cache)
                 await db.commit()
             except Exception as e:
-                logger.warning(f"Failed to persist cache in DB: {e}")
+                logger.warning("Failed to persist cache in DB: %s", e)
 
         return df
 
     async def get_ticker_info(self, ticker: str) -> Dict[str, Any]:
-        return await self.provider.get_ticker_info(ticker)
+        key = ticker.strip().upper()
+        now = datetime.utcnow()
+        cached = self._info_cache.get(key)
+        if cached and (now - cached["timestamp"]) < timedelta(seconds=60):
+            self.cache_hits += 1
+            res = dict(cached["data"])
+            res["is_stale"] = False
+            res["as_of"] = _iso_utc(cached["timestamp"])
+            return res
+
+        self.cache_misses += 1
+        try:
+            data = await self.provider.get_ticker_info(ticker)
+            self._record_success()
+            self._info_cache[key] = {"data": dict(data), "timestamp": now}
+            res = dict(data)
+            res["is_stale"] = False
+            res["as_of"] = _iso_utc(now)
+            return res
+        except Exception as exc:
+            self._record_error(exc)
+            logger.warning("Provider get_ticker_info failed for %s (%s); checking stale cache", ticker, exc)
+            if cached is not None:
+                res = dict(cached["data"])
+                res["is_stale"] = True
+                res["as_of"] = _iso_utc(cached["timestamp"])
+                return res
+            raise
 
     async def search_tickers(self, query: str) -> List[Dict[str, Any]]:
-        return await self.provider.search_tickers(query)
+        try:
+            res = await self.provider.search_tickers(query)
+            self._record_success()
+            return res
+        except Exception as exc:
+            self._record_error(exc)
+            raise
 
     async def get_news(self, ticker: str, limit: int = 10) -> List[Dict[str, Any]]:
-        return await self.provider.get_news(ticker, limit)
+        try:
+            res = await self.provider.get_news(ticker, limit)
+            self._record_success()
+            return res
+        except Exception as exc:
+            self._record_error(exc)
+            raise
 
     async def get_financial_statements(self, ticker: str) -> Dict[str, Any]:
-        """
-        Retrieves balance sheets, income statements, cash flows, and key statistics.
-        Caches results with 24-hour TTL to guard against provider rate limits.
-        """
         cache_key = f"FUNDAMENTALS:{ticker.strip().upper()}"
         now = datetime.utcnow()
         ttl_seconds = 86400  # 24 hours
@@ -127,24 +236,37 @@ class DataService:
         if cache_key in self._memory_cache:
             entry = self._memory_cache[cache_key]
             if now - entry["timestamp"] < timedelta(seconds=ttl_seconds):
+                self.cache_hits += 1
                 cached_res = entry["data"].copy()
-                cached_res["last_refreshed"] = entry["timestamp"].strftime("%Y-%m-%dT%H:%M:%SZ")
+                ts_iso = _iso_utc(entry["timestamp"])
+                cached_res["last_refreshed"] = ts_iso
+                cached_res["as_of"] = ts_iso
+                cached_res["is_stale"] = False
                 return cached_res
 
+        self.cache_misses += 1
         try:
             data = await self.provider.get_financial_statements(ticker)
+            self._record_success()
             self._memory_cache[cache_key] = {"data": data, "timestamp": now}
+            ts_iso = _iso_utc(now)
             res = data.copy()
-            res["last_refreshed"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+            res["last_refreshed"] = ts_iso
+            res["as_of"] = ts_iso
+            res["is_stale"] = False
             return res
-        except Exception as e:
-            logger.error(f"Error fetching financial statements for {ticker}: {e}", exc_info=True)
-            # If cached version exists even if expired, return it rather than failing
+        except Exception as exc:
+            self._record_error(exc)
+            logger.error("Error fetching financial statements for %s: %s", ticker, exc)
             if cache_key in self._memory_cache:
                 entry = self._memory_cache[cache_key]
                 cached_res = entry["data"].copy()
-                cached_res["last_refreshed"] = entry["timestamp"].strftime("%Y-%m-%dT%H:%M:%SZ")
+                ts_iso = _iso_utc(entry["timestamp"])
+                cached_res["last_refreshed"] = ts_iso
+                cached_res["as_of"] = ts_iso
+                cached_res["is_stale"] = True
                 return cached_res
+            ts_iso = _iso_utc(now)
             return {
                 "ticker": ticker.upper(),
                 "info": {},
@@ -154,8 +276,10 @@ class DataService:
                 "quarterly_balance_sheet": {},
                 "cashflow": {},
                 "quarterly_cashflow": {},
-                "last_refreshed": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "last_refreshed": ts_iso,
+                "as_of": ts_iso,
+                "is_stale": True,
             }
 
-data_service = DataService()
 
+data_service = DataService()

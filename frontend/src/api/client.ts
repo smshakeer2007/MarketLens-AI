@@ -15,9 +15,17 @@ import type {
   StockFundamentalsResponse,
 } from '../types';
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL ||
-  (import.meta.env.DEV ? 'http://localhost:8000/api/v1' : 'https://marketlens-backend-abv8.onrender.com/api/v1');
+const _configuredBaseUrl =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+  (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+  '';
+
+export const API_CONFIG_ERROR: string | null =
+  !_configuredBaseUrl && import.meta.env.PROD && import.meta.env.MODE !== 'test'
+    ? 'Backend URL not configured: set VITE_API_BASE_URL before building for production.'
+    : null;
+
+const API_BASE_URL = _configuredBaseUrl || 'http://localhost:8000/api/v1';
 
 export const ACCESS_KEY_STORAGE_KEY = 'marketlens_access_key';
 export const ACCESS_KEY_REQUIRED_EVENT = 'marketlens:access-key-required';
@@ -48,7 +56,13 @@ export const clearStoredAccessKey = (): void => {
 
 const isPrivateEndpoint = (url?: string): boolean => {
   if (!url) return false;
-  return url.startsWith('/alerts') || url.startsWith('/portfolio');
+  return (
+    url.startsWith('/alerts') ||
+    url.startsWith('/portfolio') ||
+    url.startsWith('/admin') ||
+    url.startsWith('/screener/refresh') ||
+    url.startsWith('/exports/portfolio')
+  );
 };
 
 export const apiClient = axios.create({

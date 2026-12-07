@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  backend:
+    name: Backend (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+      - name: Ruff lint
+        run: ruff check backend/
+      - name: Run pytest (external network disabled)
+        env:
+          ALERTS_SCHEDULER_ENABLED: "false"
+        run: pytest backend/tests/ --disable-socket --allow-hosts=127.0.0.1,::1 -v
+
+  frontend:
+    name: Frontend (Node 22)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Unit & component tests
+        run: npm test -- --run
+      - name: Production build
+        env:
+          VITE_BASE_PATH: /MarketLens-AI/
+          VITE_API_BASE_URL: https://example.invalid/api/v1
+        run: npm run build
