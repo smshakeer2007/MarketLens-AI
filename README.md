@@ -115,10 +115,14 @@ flowchart TD
 - **Institutional Risk Table**: Side-by-side Annualized Volatility, Maximum Drawdown (MDD), Sharpe Ratio ($R_f = 4.5\%$), Beta vs benchmark index (`SPY` or `^NSEI`), and 1-Day 95% Historical Value at Risk (VaR).
 - **Pearson Return Correlation Heatmap**: 2D pairwise correlation matrix highlighting portfolio diversification opportunities.
 
-### 6. Quantitative Strategy Backtester
-- **Signal Score Simulation**: Simulates entering long positions when Signal Score $\ge +20$ and exiting when Score $\le -10$.
-- **Equity Curve vs Buy & Hold**: Compares compounded account growth against the benchmark, reporting CAGR %, Max Drawdown %, Sharpe Ratio, Win Rate %, Profit Factor, and average trade return %.
-- **Full Trade Audit Log**: Detailed trade ledger tracking entry/exit dates, execution prices, shares, dollar PnL, return %, and hold periods.
+### 6. Quantitative Strategy Backtester (Phase 7 Upgraded)
+- **Execution Realism & Zero Look-Ahead**: Signals computed from day *T* close default to filling at **day *T+1* open** (`fill_rule="next_open"`), using split- and dividend-adjusted daily OHLCV prices (`yfinance auto_adjust=True`). Legacy `same_close` mode remains opt-in solely for reproducing earlier runs and is explicitly labeled optimistic.
+- **Risk Exits with Honest Daily-Bar Gap & Same-Bar Handling**: Optional Stop-Loss (% or ATR), Take-Profit (% or ATR), and monotonically ratcheting Trailing Stop (% or ATR). Overnight gaps through stops fill at the bar Open (`GAP`), and same-bar stop+target touches conservatively assume the stop hits first.
+- **Position Sizing & Cost Impact**: All-In, Fixed Fraction of Equity, and Volatility-Targeted (ATR Risk %) sizing with whole-share rounding, minimum 1 share, and a strict 100% cash cap (zero leverage). Standard and India Realistic Delivery costs apply to every fill (including stops/targets), with gross-vs-net cost drag reported.
+- **Out-of-Sample Split & Rolling Walk-Forward**: Chronological 70/30 split and stepping rolling walk-forward validation (`POST /api/v1/backtest/walk-forward`) that optimize thresholds strictly on training windows and apply them unchanged to test windows, reporting side-by-side IS/OOS metrics and degradation diagnostics.
+- **Parameter Sweep Heatmap**: Sweeps entry/exit/stop grids (server-side hard cap: **150 combinations**) reusing precomputed Signal Scores with 15-minute caching, neighbourhood stability, greyed `<10`-trade cells, and an explicit multiple-testing overfitting warning with the IS-vs-OOS gap.
+- **Monte Carlo Trade Bootstrap**: Resamples realized trade returns with replacement (default 1,000 runs, optional fixed seed, minimum 20 trades guard) to show 5th/50th/95th final equity and max drawdown percentiles and loss probability — clearly labeled as sequence-risk reshuffling assuming trade independence, not a prediction.
+- **Reporting & Basket Backtests**: Underwater drawdown chart, Year × Month color-coded returns table, extended trade statistics (avg win/loss, expectancy, profit factor, max losing streak, avg hold, exposure %, `<10` trades warning), and an equal-weight **Basket Backtest** tab (up to 50 tickers from Screener Universes like NIFTY 50, Watchlist, or Custom lists) with batched download, per-ticker failure isolation, dispersion stats, progress polling, and explicit survivorship-bias warnings.
 
 ### 7. Institutional PDF Export
 - Generates publication-grade research reports (`GET /api/v1/stocks/{ticker}/report.pdf`) built with ReportLab, featuring price tables, technical indicators, ML forecast cones, AI insights, and mandatory educational disclaimers.
@@ -342,8 +346,8 @@ The repository includes a ready-to-use [`render.yaml`](render.yaml) blueprint:
 
 ## 🧪 Testing Suite
 
-### Backend Unit & Integration Tests (143 Tests)
-Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring & earnings-quality flags, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A shared access key, Phase 5 portfolio tracker (FIFO lots, historical-FX XIRR, single-base-currency FX risk, concentration, broker CSVs, SciPy optimizer & 6M/1Y/3Y sensitivity, JSON backup), and Phase 6 advanced analysis (hand-verified Supertrend, Parabolic SAR, Ichimoku displacement, OBV, Anchored/Rolling VWAP, Fibonacci, heuristic S&R, OHLCV resampling, seasonality, market-context VIX percentile):
+### Backend Unit & Integration Tests (157 Tests)
+Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring & earnings-quality flags, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A shared access key, Phase 5 portfolio tracker, Phase 6 advanced analysis & Signal Score consistency, and Phase 7 backtester upgrades (reproducibility, next-open zero look-ahead, gap fills, same-bar stop-first, trailing ratchet, ATR sizing & no-leverage cap, India costs on stop exits, IS/OOS zero-leakage, rolling walk-forward, sweep cap & cache, Monte Carlo seed & min-trades guard, monthly returns, basket failure isolation):
 
 ```bash
 # Windows
@@ -353,8 +357,8 @@ Run the complete backend test suite covering mathematical indicator accuracy, fu
 pytest backend/tests -v
 ```
 
-### Frontend Unit & Component Tests (57 Tests — Vitest + RTL)
-Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A access key helpers, Phase 5 portfolio helpers, Phase 6 overlay persistence/tooltips/seasonality helpers, disclaimers, and interactive widgets:
+### Frontend Unit & Component Tests (62 Tests — Vitest + RTL)
+Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A access key helpers, Phase 5 portfolio helpers, Phase 6 overlay persistence/tooltips/seasonality helpers, Phase 7 backtest grid/monthly/basket helpers, disclaimers, and interactive widgets:
 
 ```bash
 cd frontend
@@ -421,7 +425,12 @@ All endpoints are versioned under `/api/v1`:
 | `POST` | `/portfolio/import/commit` | Commit validated CSV preview rows as dated buy transactions |
 | `GET` | `/portfolio/export` | Export all holdings & transactions as portable JSON backup |
 | `POST` | `/portfolio/import` | Restore validated JSON backup (`merge` or `replace`) |
-| `POST` | `/backtest` | Signal Score strategy simulation vs Buy & Hold |
+| `POST` | `/backtest` | Strategy backtest with configurable fill rule (`next_open` default), risk exits, sizing, underwater DD & monthly table |
+| `POST` | `/backtest/walk-forward` | Chronological IS/OOS split (70/30) or rolling walk-forward validation with degradation diagnostics |
+| `POST` | `/backtest/sweep` | Cached parameter sweep heatmap (hard cap 150 combos) with neighbourhood stability & overfitting warning |
+| `POST` | `/backtest/monte-carlo` | Bootstrap trade-return simulation (default 1,000 runs, optional seed, min 20 trades guard) |
+| `POST` | `/backtest/basket` | Equal-weight multi-ticker basket backtest (cap 50 tickers, batched fetch, survivorship bias warning) |
+| `GET` | `/backtest/basket/status/{job_id}` | Poll progress & results of an async basket backtest job |
 | `GET` | `/watchlist` | Retrieve all saved watchlist assets with live prices and scores |
 | `POST` | `/watchlist` | Add a stock symbol to the watchlist |
 | `DELETE`| `/watchlist/{ticker}` | Remove a stock symbol from the watchlist |

@@ -829,16 +829,23 @@ def _summarize_single_timeframe(
     }
 
 
-def compute_multi_timeframe(daily_df: pd.DataFrame, ticker: str) -> Dict[str, Any]:
+def compute_multi_timeframe(
+    daily_df: pd.DataFrame,
+    ticker: str,
+    daily_score_df: Optional[pd.DataFrame] = None,
+) -> Dict[str, Any]:
     """
-    Computes Daily, Weekly (W-FRI), and Monthly (ME) summaries from ONE daily DataFrame
-    with zero additional downloads and unchanged Signal Score weights.
+    Computes Daily, Weekly (W-FRI), and Monthly (ME) summaries with unchanged Signal Score weights.
+    - Weekly & Monthly are resampled from `daily_df` (typically 5y cached daily bars).
+    - Daily uses `daily_score_df` when provided (canonical 1y window matching /stocks/{ticker}/trend)
+      so the Daily MTF row is guaranteed to equal the Stock Page Signal Score exactly.
     """
-    clean_daily = _normalize_ohlcv_df(daily_df)
-    weekly_df = resample_ohlcv(clean_daily, "W-FRI")
-    monthly_df = resample_ohlcv(clean_daily, "ME")
+    clean_daily_full = _normalize_ohlcv_df(daily_df)
+    clean_daily_score = _normalize_ohlcv_df(daily_score_df) if daily_score_df is not None else clean_daily_full
+    weekly_df = resample_ohlcv(clean_daily_full, "W-FRI")
+    monthly_df = resample_ohlcv(clean_daily_full, "ME")
 
-    tf_daily = _summarize_single_timeframe(clean_daily, "daily", "Daily (1D)", min_bars=35)
+    tf_daily = _summarize_single_timeframe(clean_daily_score, "daily", "Daily (1D)", min_bars=35)
     tf_weekly = _summarize_single_timeframe(weekly_df, "weekly", "Weekly (W-FRI)", min_bars=35)
     tf_monthly = _summarize_single_timeframe(monthly_df, "monthly", "Monthly (ME)", min_bars=35)
 
@@ -858,15 +865,16 @@ def compute_multi_timeframe(daily_df: pd.DataFrame, ticker: str) -> Dict[str, An
 
     return {
         "ticker": ticker.upper(),
-        "source_bars_daily": len(clean_daily),
+        "source_bars_daily": len(clean_daily_score),
         "timeframes": tfs,
         "agreement_summary": summary_text,
         "bullish_count": len(bullish),
         "bearish_count": len(bearish),
         "available_count": len(avail),
         "methodology_note": (
-            "Weekly (W-FRI) and Monthly (ME) bars are resampled directly from cached daily OHLCV bars "
-            "using standard Open=first, High=max, Low=min, Close=last, Volume=sum aggregation, and scored "
+            "Daily row uses the exact same canonical 1-year daily window as the Stock Page Signal Score. "
+            "Weekly (W-FRI) and Monthly (ME) bars are resampled directly from cached 5-year daily OHLCV bars "
+            "using Open=first, High=max, Low=min, Close=last, Volume=sum aggregation, and scored "
             "with MarketLens's unchanged Signal Score engine. Purely descriptive — not trade advice."
         ),
     }
@@ -1206,9 +1214,11 @@ class AdvancedAnalysisService:
         ticker: str,
         db: Optional[AsyncSession] = None,
     ) -> MultiTimeframeResponse:
-        # One cached 5y daily download gives ~1250 daily, ~260 weekly, ~60 monthly bars!
-        daily_df = await data_service.get_history_df(ticker, range_val="5y", interval="1d", db=db)
-        res = compute_multi_timeframe(daily_df, ticker)
+        # Canonical 1y cached daily bars for the Daily row (exact match to /stocks/{ticker}/trend)
+        daily_1y_df = await data_service.get_history_df(ticker, range_val="1y", interval="1d", db=db)
+        # Cached 5y daily bars for Weekly (W-FRI) and Monthly (ME) resampling
+        daily_5y_df = await data_service.get_history_df(ticker, range_val="5y", interval="1d", db=db)
+        res = compute_multi_timeframe(daily_5y_df, ticker, daily_score_df=daily_1y_df)
         return MultiTimeframeResponse(
             ticker=res["ticker"],
             source_bars_daily=res["source_bars_daily"],

@@ -989,7 +989,7 @@ class FundamentalService:
             disclaimer=disclaimer
         )
 
-    async def get_fundamentals(self, ticker: str) -> StockFundamentalsResponse:
+    async def get_fundamentals(self, ticker: str, db: Optional[Any] = None) -> StockFundamentalsResponse:
         """
         Main entry point for generating complete fundamental analysis package.
         """
@@ -1413,10 +1413,10 @@ class FundamentalService:
         # 9. Combined Verdict (Technical + Fundamental)
         tech_score = 0.0
         try:
-            hist_df = await data_service.get_history_df(clean_ticker, range_val="1y", interval="1d")
+            hist_df = await data_service.get_history_df(clean_ticker, range_val="1y", interval="1d", db=db)
             if len(hist_df) >= 20:
                 snap = IndicatorService.get_summary_snapshot(hist_df)
-                pats = TrendService.detect_candlestick_patterns(hist_df)
+                pats = TrendService.detect_candlestick_patterns(hist_df, lookback=10)
                 sig_res = TrendService.calculate_signal_score(hist_df, snap, pats)
                 tech_score = sig_res.get("score", 0.0)
         except Exception as e:

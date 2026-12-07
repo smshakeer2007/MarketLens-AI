@@ -1,134 +1,185 @@
-import numpy as np
-import pandas as pd
-from typing import Dict, Any, List, Optional
-from backend.app.core.config import settings
-from backend.app.services.data_service import data_service
-from backend.app.services.indicator_service import IndicatorService
+"""
+Phase 7 Backtester Service Orchestrator.
 
-# ==============================================================================
-# Indian Realistic Transaction Charges & Statutory Levies (Rates as of Nov 2024)
-# Equity Cash Delivery Segment.
-# Regulatory Audit & Rate Status:
-# - Delivery Brokerage: Rs 0.0 at leading discount brokers (Zerodha, Groww, Angel One).
-# - STT (Securities Transaction Tax): 0.1% on buy & 0.1% on sell turnover.
-#   [NOTE: Union Budget 2024 / Oct 1, 2024 hiked F&O STT, but CASH DELIVERY STT
-#    remained UNCHANGED at 0.1% on buy and sell.]
-# - NSE Exchange Fee: 0.00297% (Rs 2.97/lakh).
-#   [NOTE: SEBI true-to-label flat fee circular effective Oct 1, 2024 reduced NSE
-#    cash turnover charges from ~0.00325% to a flat 0.00297%. Rate reflects this update.]
-# - Stamp Duty: 0.015% on buy turnover (Indian Stamp Act, unchanged). Nil on sell.
-# - SEBI Turnover Fee: 0.0001% (Rs 10/crore, unchanged).
-# - GST: 18% on (Brokerage + Exchange txn fee + SEBI fee, unchanged).
-# - DP Charges (Sell Side): Flat Rs 15.34 (CDSL Rs 3.50 + broker Rs 9.50-12.50 + 18% GST).
-# ==============================================================================
-INDIA_COSTS_AS_OF = "2024-11"
-INDIA_BROKERAGE_DELIVERY_RATE: float = 0.0      # Zero delivery brokerage at discount brokers (Zerodha, Groww, Angel One)
-INDIA_STT_BUY_RATE: float = 0.001               # 0.1% Securities Transaction Tax on buy turnover (unchanged in Budget 2024 for delivery)
-INDIA_STT_SELL_RATE: float = 0.001              # 0.1% Securities Transaction Tax on sell turnover (unchanged in Budget 2024 for delivery)
-INDIA_STAMP_DUTY_BUY_RATE: float = 0.00015      # 0.015% (Rs 1500 per crore) on buy turnover (Indian Stamp Act)
-INDIA_NSE_EXCHANGE_FEE: float = 0.0000297       # 0.00297% NSE flat transaction charge (revised post-Oct 1 2024 SEBI uniform tariff circular)
-INDIA_SEBI_TURNOVER_FEE: float = 0.000001       # 0.0001% (Rs 10 per crore) SEBI turnover charge
-INDIA_GST_RATE: float = 0.18                    # 18% GST on (Brokerage + Exchange txn fee + SEBI fee)
-INDIA_DP_CHARGES_SELL_FLAT: float = 15.34       # Flat CDSL + broker DP fee per scrip debited on sell (~Rs 13 + 18% GST = ~Rs 15.34)
+Delegates all simulation, walk-forward, sweep, Monte Carlo, and basket aggregation math
+to pure zero-network functions in `backtest_engine.py`. Manages:
+  - Cached price/benchmark retrieval via `data_service`
+  - 15-minute in-memory cache for parameter sweep results
+  - Single batched `yf.download` for multi-ticker baskets (hard cap: 50 tickers)
+  - In-memory background job registry for async basket progress polling
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional, Tuple
+
+import pandas as pd
+import yfinance as yf
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.core.config import settings
+from backend.app.db.models import WatchlistItem
+from backend.app.schemas.backtest_v2 import (
+    BasketBacktestRequest,
+    BasketBacktestResponse,
+    BasketDispersion,
+    BasketEquityPoint,
+    BasketSkippedItem,
+    BasketTickerResult,
+    MonteCarloRequest,
+    SweepRequest,
+    WalkForwardRequest,
+)
+from backend.app.services.backtest_engine import (
+    BACKTEST_DISCLAIMER,
+    INDIA_BROKERAGE_DELIVERY_RATE,
+    INDIA_COSTS_AS_OF,
+    INDIA_DP_CHARGES_SELL_FLAT,
+    INDIA_GST_RATE,
+    INDIA_NSE_EXCHANGE_FEE,
+    INDIA_SEBI_TURNOVER_FEE,
+    INDIA_STAMP_DUTY_BUY_RATE,
+    INDIA_STT_BUY_RATE,
+    INDIA_STT_SELL_RATE,
+    MAX_BASKET_TICKERS,
+    MAX_SWEEP_COMBINATIONS,
+    BacktestConfig,
+    aggregate_basket_results,
+    calculate_rolling_scores,
+    prepare_enriched_df,
+    run_monte_carlo_sim,
+    run_parameter_sweep_df,
+    run_walk_forward_df,
+    simulate_backtest_df,
+)
+from backend.app.services.data_service import data_service
+
+logger = logging.getLogger(__name__)
+
+_SWEEP_CACHE_TTL = 900.0  # 15 minutes
+_UNIVERSES_DIR = Path(__file__).parent.parent / "data" / "universes"
+
+_RANGE_TO_YF_PERIOD = {
+    "6m": "6mo",
+    "6mo": "6mo",
+    "1y": "1y",
+    "2y": "2y",
+    "3y": "3y",
+    "5y": "5y",
+    "max": "max",
+}
+
+SURVIVORSHIP_BIAS_WARNING = (
+    "SURVIVORSHIP BIAS WARNING: This basket uses TODAY'S index constituents. Companies that were "
+    "removed, delisted, or underperformed in prior years are excluded from today's list, which "
+    "systematically overstates historical basket returns."
+)
+
+
+def _batch_download_ohlcv_sync(tickers: List[str], period: str) -> Dict[str, pd.DataFrame]:
+    """
+    Downloads daily split- & dividend-adjusted OHLCV DataFrames for all tickers in ONE
+    batched yfinance call (`auto_adjust=True`, `multi_level_index=True`).
+    Isolates missing/broken tickers cleanly.
+    """
+    out: Dict[str, pd.DataFrame] = {}
+    if not tickers:
+        return out
+    yf_period = _RANGE_TO_YF_PERIOD.get(period.lower(), "2y")
+    try:
+        raw = yf.download(
+            tickers,
+            period=yf_period,
+            interval="1d",
+            progress=False,
+            auto_adjust=True,
+            threads=True,
+            group_by="ticker",
+            multi_level_index=True,
+        )
+        if raw is None or raw.empty:
+            return out
+
+        if isinstance(raw.columns, pd.MultiIndex):
+            lvl0 = set(raw.columns.get_level_values(0))
+            lvl1 = set(raw.columns.get_level_values(1))
+            for t in tickers:
+                sub = None
+                if t in lvl0:
+                    sub = raw[t].copy()
+                elif t in lvl1:
+                    sub = raw.xs(t, axis=1, level=1).copy()
+                if sub is None or sub.empty:
+                    continue
+                if not all(c in sub.columns for c in ("Open", "High", "Low", "Close")):
+                    continue
+                sub = sub.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+                if sub.empty:
+                    continue
+                if "Volume" not in sub.columns:
+                    sub["Volume"] = 0.0
+                sub = sub.reset_index()
+                first_col = sub.columns[0]
+                if first_col != "Date":
+                    sub = sub.rename(columns={first_col: "Date"})
+                sub["Date"] = pd.to_datetime(sub["Date"]).dt.tz_localize(None)
+                out[t] = sub[["Date", "Open", "High", "Low", "Close", "Volume"]].sort_values("Date").reset_index(drop=True)
+        else:
+            # Single ticker flat frame
+            if all(c in raw.columns for c in ("Open", "High", "Low", "Close")):
+                sub = raw.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+                if not sub.empty:
+                    if "Volume" not in sub.columns:
+                        sub["Volume"] = 0.0
+                    sub = sub.reset_index()
+                    first_col = sub.columns[0]
+                    if first_col != "Date":
+                        sub = sub.rename(columns={first_col: "Date"})
+                    sub["Date"] = pd.to_datetime(sub["Date"]).dt.tz_localize(None)
+                    out[tickers[0]] = sub[["Date", "Open", "High", "Low", "Close", "Volume"]].sort_values("Date").reset_index(drop=True)
+    except Exception as exc:
+        logger.warning("Basket batch OHLCV download failed: %s", exc)
+    return out
+
+
+def _df_to_price_map(df: Optional[pd.DataFrame]) -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    if df is None or df.empty:
+        return out
+    for _, row in df.iterrows():
+        d_str = row["Date"].strftime("%Y-%m-%d") if hasattr(row["Date"], "strftime") else str(row["Date"])[:10]
+        out[d_str] = float(row["Close"])
+    return out
+
+
+def _load_universe_tickers(universe_id: str) -> List[str]:
+    clean_id = universe_id.strip().lower()
+    path = _UNIVERSES_DIR / f"{clean_id}.json"
+    if not path.exists():
+        raise ValueError(f"Unknown screener universe '{universe_id}'.")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    tickers = data.get("tickers") or []
+    return [str(t).strip().upper() for t in tickers if str(t).strip()]
+
 
 class BacktesterService:
-    """
-    Backtesting engine simulating trading strategies based on MarketLens AI Signal Score
-    and technical rules vs Buy & Hold benchmark. Zero lookahead bias.
-    """
+    """Async orchestration facade for Phase 7 backtester, walk-forward, sweep, Monte Carlo & basket."""
+
+    def __init__(self) -> None:
+        self._sweep_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+        self._basket_jobs: Dict[str, Dict[str, Any]] = {}
 
     @staticmethod
     def _calculate_rolling_scores(enriched_df: pd.DataFrame) -> pd.Series:
-        """
-        Computes rolling Signal Score (-100 to +100) across all historical bars
-        without lookahead bias.
-        """
-        n = len(enriched_df)
-        scores = np.zeros(n, dtype=float)
-
-        close = enriched_df["Close"].values
-        sma20 = enriched_df["SMA_20"].values if "SMA_20" in enriched_df else close
-        sma50 = enriched_df["SMA_50"].values if "SMA_50" in enriched_df else close
-        sma200 = enriched_df["SMA_200"].values if "SMA_200" in enriched_df else close
-
-        rsi = enriched_df["RSI_14"].values if "RSI_14" in enriched_df else np.full(n, 50.0)
-        macd = enriched_df["MACD"].values if "MACD" in enriched_df else np.zeros(n)
-        macd_signal = enriched_df["MACD_Signal"].values if "MACD_Signal" in enriched_df else np.zeros(n)
-        macd_hist = enriched_df["MACD_Hist"].values if "MACD_Hist" in enriched_df else np.zeros(n)
-
-        adx = enriched_df["ADX"].values if "ADX" in enriched_df else np.full(n, 20.0)
-        slope = enriched_df["Linear_Slope_Pct"].values if "Linear_Slope_Pct" in enriched_df else np.zeros(n)
-        bb_b = enriched_df["BB_Percent_B"].values if "BB_Percent_B" in enriched_df else np.full(n, 0.5)
-
-        for i in range(n):
-            score = 0.0
-
-            # 1. Moving Averages (±25)
-            if not np.isnan(sma20[i]):
-                score += 7.0 if close[i] > sma20[i] else -7.0
-            if not np.isnan(sma50[i]):
-                score += 8.0 if close[i] > sma50[i] else -8.0
-            if not np.isnan(sma200[i]):
-                score += 10.0 if close[i] > sma200[i] else -10.0
-            elif not np.isnan(sma50[i]):
-                # If 200 SMA not yet populated, scale up SMA 50
-                score += 10.0 if close[i] > sma50[i] else -10.0
-
-            # 2. RSI (±20)
-            cur_rsi = rsi[i]
-            if not np.isnan(cur_rsi):
-                if cur_rsi >= 70:
-                    score -= 10.0
-                elif cur_rsi <= 30:
-                    score += 10.0
-                elif 50 <= cur_rsi < 70:
-                    score += 15.0 + ((cur_rsi - 50.0) / 20.0) * 5.0
-                else:
-                    score += -15.0 + ((cur_rsi - 30.0) / 20.0) * 5.0
-
-            # 3. MACD (±20)
-            if not np.isnan(macd[i]) and not np.isnan(macd_signal[i]):
-                score += 12.0 if macd[i] > macd_signal[i] else -12.0
-            if not np.isnan(macd_hist[i]):
-                score += 8.0 if macd_hist[i] > 0 else -8.0
-
-            # 4. Trend Strength & Direction (±15)
-            cur_slope = slope[i] if not np.isnan(slope[i]) else 0.0
-            score += 7.5 if cur_slope > 0 else -7.5
-            cur_adx = adx[i] if not np.isnan(adx[i]) else 20.0
-            if cur_adx >= 25:
-                score += 7.5 if cur_slope > 0 else -7.5
-
-            # 5. Bollinger Bands (±10)
-            cur_b = bb_b[i] if not np.isnan(bb_b[i]) else 0.5
-            if cur_b < 0.1:
-                score += 10.0
-            elif cur_b > 0.9:
-                score -= 10.0
-            elif cur_b >= 0.5:
-                score += 5.0
-            else:
-                score -= 5.0
-
-            # 6. Basic Candlestick pattern proxy (±10)
-            if i >= 1:
-                o1, c1, h1, l1 = enriched_df["Open"].iloc[i], enriched_df["Close"].iloc[i], enriched_df["High"].iloc[i], enriched_df["Low"].iloc[i]
-                rng = h1 - l1
-                body = abs(c1 - o1)
-                if rng > 0:
-                    # Hammer proxy
-                    if (min(o1, c1) - l1) >= 2.0 * body and (h1 - max(o1, c1)) <= 0.2 * body and body > 0:
-                        score += 10.0
-                    # Bullish Engulfing proxy
-                    elif i >= 1 and enriched_df["Close"].iloc[i-1] < enriched_df["Open"].iloc[i-1] and c1 > o1 and c1 >= enriched_df["Open"].iloc[i-1]:
-                        score += 10.0
-                    # Bearish Engulfing proxy
-                    elif i >= 1 and enriched_df["Close"].iloc[i-1] > enriched_df["Open"].iloc[i-1] and c1 < o1 and c1 <= enriched_df["Open"].iloc[i-1]:
-                        score -= 10.0
-
-            scores[i] = max(-100.0, min(100.0, score))
-
-        return pd.Series(scores, index=enriched_df.index)
+        """Backward-compatible wrapper around pure calculate_rolling_scores."""
+        return calculate_rolling_scores(enriched_df)
 
     async def run_backtest(
         self,
@@ -139,59 +190,26 @@ class BacktesterService:
         buy_threshold: float = 20.0,
         sell_threshold: float = -10.0,
         commission_pct: float = 0.001,
-        cost_model: str = "standard"
+        cost_model: str = "standard",
+        fill_rule: Literal["next_open", "same_close"] = "next_open",
+        stop_loss_type: Literal["none", "pct", "atr"] = "none",
+        stop_loss_value: Optional[float] = None,
+        take_profit_type: Literal["none", "pct", "atr"] = "none",
+        take_profit_value: Optional[float] = None,
+        trailing_stop_type: Literal["none", "pct", "atr"] = "none",
+        trailing_stop_value: Optional[float] = None,
+        sizing_mode: Literal["all_in", "fixed_fraction", "atr_risk"] = "all_in",
+        fixed_fraction_pct: float = 100.0,
+        risk_per_trade_pct: float = 1.0,
+        atr_risk_multiple: float = 2.0,
+        whole_shares: bool = False,
     ) -> Dict[str, Any]:
-        """
-        Executes backtest comparing Signal Score strategy to Buy and Hold and index benchmark (NIFTY 50 / SPY).
-        Supports standard slippage or Indian realistic delivery statutory levies (STT, stamp duty, GST, SEBI, DP charges).
-        """
         clean_ticker = ticker.strip().upper()
         df = await data_service.get_history_df(clean_ticker, range_val=range_val, interval="1d")
         if len(df) < 40:
             raise ValueError(f"Insufficient historical bars ({len(df)}) for backtesting ticker {clean_ticker}.")
 
         is_indian = clean_ticker.endswith(".NS") or clean_ticker.endswith(".BO")
-        effective_cost_model = "india_realistic" if cost_model == "india_realistic" else "standard"
-
-        # Precompute cost factors for India realistic delivery:
-        # Brokerage (0.0) + Exch (0.0000297) + SEBI (0.000001) + GST on fees (18%) + STT (0.001) + Stamp (0.00015)
-        fees_subject_to_gst = INDIA_BROKERAGE_DELIVERY_RATE + INDIA_NSE_EXCHANGE_FEE + INDIA_SEBI_TURNOVER_FEE
-        india_buy_cost_fraction = (
-            INDIA_BROKERAGE_DELIVERY_RATE
-            + INDIA_NSE_EXCHANGE_FEE
-            + INDIA_SEBI_TURNOVER_FEE
-            + (fees_subject_to_gst * INDIA_GST_RATE)
-            + INDIA_STT_BUY_RATE
-            + INDIA_STAMP_DUTY_BUY_RATE
-        )
-
-        def calc_buy_allocation(available_cash: float, price: float):
-            if effective_cost_model == "india_realistic":
-                trade_turnover = available_cash / (1.0 + india_buy_cost_fraction)
-                num_shares = trade_turnover / price
-                costs = available_cash - trade_turnover
-                return num_shares, costs
-            else:
-                trade_turnover = available_cash * (1.0 - commission_pct)
-                num_shares = trade_turnover / price
-                costs = available_cash * commission_pct
-                return num_shares, costs
-
-        def calc_sell_proceeds(num_shares: float, price: float):
-            gross_turnover = num_shares * price
-            if effective_cost_model == "india_realistic":
-                fees_gst = (INDIA_BROKERAGE_DELIVERY_RATE + INDIA_NSE_EXCHANGE_FEE + INDIA_SEBI_TURNOVER_FEE) * (1.0 + INDIA_GST_RATE)
-                stt = gross_turnover * INDIA_STT_SELL_RATE
-                dp = INDIA_DP_CHARGES_SELL_FLAT
-                costs = fees_gst + stt + dp
-                net_cash = max(0.0, gross_turnover - costs)
-                return net_cash, costs
-            else:
-                costs = gross_turnover * commission_pct
-                net_cash = max(0.0, gross_turnover - costs)
-                return net_cash, costs
-
-        # Index Benchmark (NIFTY 50 for Indian equities, SPY for US equities)
         bench_symbol = "^NSEI" if is_indian else "SPY"
         bench_name = "NIFTY 50" if is_indian else "S&P 500 (SPY)"
         bench_df = None
@@ -200,229 +218,380 @@ class BacktesterService:
         except Exception:
             pass
 
-        bench_price_map = {}
-        if bench_df is not None and not bench_df.empty:
-            for _, b_row in bench_df.iterrows():
-                b_date = b_row["Date"].strftime("%Y-%m-%d") if hasattr(b_row["Date"], "strftime") else str(b_row["Date"])[:10]
-                bench_price_map[b_date] = float(b_row["Close"])
+        enriched = prepare_enriched_df(df)
+        cfg = BacktestConfig(
+            strategy=strategy,
+            initial_capital=initial_capital,
+            buy_threshold=buy_threshold,
+            sell_threshold=sell_threshold,
+            commission_pct=commission_pct,
+            cost_model=cost_model,
+            fill_rule=fill_rule,
+            stop_loss_type=stop_loss_type,
+            stop_loss_value=stop_loss_value,
+            take_profit_type=take_profit_type,
+            take_profit_value=take_profit_value,
+            trailing_stop_type=trailing_stop_type,
+            trailing_stop_value=trailing_stop_value,
+            sizing_mode=sizing_mode,
+            fixed_fraction_pct=fixed_fraction_pct,
+            risk_per_trade_pct=risk_per_trade_pct,
+            atr_risk_multiple=atr_risk_multiple,
+            whole_shares=whole_shares,
+        )
+        rf_pct = settings.get_risk_free_rate(clean_ticker) * 100.0
+        res = simulate_backtest_df(
+            enriched,
+            cfg,
+            bench_price_map=_df_to_price_map(bench_df),
+            bench_name=bench_name,
+            risk_free_rate_pct=rf_pct,
+            ticker=clean_ticker,
+        )
+        res["range"] = range_val
+        return res
 
-        enriched = IndicatorService.compute_all_indicators(df)
-        enriched["Signal_Score"] = self._calculate_rolling_scores(enriched)
+    async def run_walk_forward(self, req: WalkForwardRequest) -> Dict[str, Any]:
+        clean_ticker = req.ticker.strip().upper()
+        df = await data_service.get_history_df(clean_ticker, range_val=req.range, interval="1d")
+        if len(df) < 60:
+            raise ValueError(f"Insufficient historical bars ({len(df)}) for walk-forward validation on {clean_ticker}.")
 
-        # Warm-up period: 30 bars to allow indicators to stabilize
-        warmup = min(35, len(enriched) // 4)
-        sim_df = enriched.iloc[warmup:].copy().reset_index(drop=True)
+        enriched = prepare_enriched_df(df)
+        cfg = BacktestConfig(
+            strategy=req.strategy,
+            initial_capital=req.initial_capital,
+            buy_threshold=req.buy_threshold,
+            sell_threshold=req.sell_threshold,
+            commission_pct=req.commission_pct,
+            cost_model=req.cost_model,
+            fill_rule=req.fill_rule,
+            stop_loss_type=req.stop_loss_type,
+            stop_loss_value=req.stop_loss_value,
+            take_profit_type=req.take_profit_type,
+            take_profit_value=req.take_profit_value,
+            trailing_stop_type=req.trailing_stop_type,
+            trailing_stop_value=req.trailing_stop_value,
+            sizing_mode=req.sizing_mode,
+            fixed_fraction_pct=req.fixed_fraction_pct,
+            risk_per_trade_pct=req.risk_per_trade_pct,
+            atr_risk_multiple=req.atr_risk_multiple,
+            whole_shares=req.whole_shares,
+        )
+        rf_pct = settings.get_risk_free_rate(clean_ticker) * 100.0
+        return run_walk_forward_df(
+            enriched,
+            cfg,
+            mode=req.mode,
+            in_sample_pct=req.in_sample_pct,
+            train_bars=req.train_bars,
+            test_bars=req.test_bars,
+            optimize_metric=req.optimize_metric,
+            buy_grid=req.buy_grid,
+            sell_grid=req.sell_grid,
+            risk_free_rate_pct=rf_pct,
+            ticker=clean_ticker,
+        )
 
-        # Initialize tracking
-        cash = initial_capital
-        shares = 0.0
-        in_trade = False
-        entry_price = 0.0
-        entry_date = ""
-        entry_idx = 0
-        trade_entry_cost = 0.0
-        total_commissions_paid = 0.0
-        trades: List[Dict[str, Any]] = []
-        equity_curve: List[Dict[str, Any]] = []
+    async def run_sweep(self, req: SweepRequest) -> Dict[str, Any]:
+        t0 = time.perf_counter()
+        clean_ticker = req.ticker.strip().upper()
 
-        # Buy and Hold initialization
-        bh_start_close = float(sim_df["Close"].iloc[0])
-        bh_shares, bh_initial_cost = calc_buy_allocation(initial_capital, bh_start_close)
+        # Check server-side 150-combination cap BEFORE fetching or caching
+        buys = sorted({float(b) for b in req.buy_thresholds})
+        sells = sorted({float(s) for s in req.sell_thresholds})
+        stops = list(req.stop_loss_pcts) if (req.stop_loss_pcts and len(req.stop_loss_pcts) > 0) else [None]
+        valid_count = sum(1 for _ in stops for b in buys for s in sells if b > s)
+        if valid_count == 0:
+            raise ValueError("No valid combinations found (buy_threshold must exceed sell_threshold).")
+        if valid_count > MAX_SWEEP_COMBINATIONS:
+            raise ValueError(
+                f"Parameter sweep is capped at {MAX_SWEEP_COMBINATIONS} combinations (requested {valid_count})."
+            )
 
-        # Benchmark index shares initialization
-        start_date_str = sim_df.iloc[0]["Date"].strftime("%Y-%m-%d") if hasattr(sim_df.iloc[0]["Date"], "strftime") else str(sim_df.iloc[0]["Date"])[:10]
-        first_bench_price = bench_price_map.get(start_date_str)
-        if not first_bench_price and bench_price_map:
-            # Pick first available date
-            first_bench_price = next(iter(bench_price_map.values()), None)
-        last_known_bench_price = first_bench_price
+        key_payload = json.dumps(req.model_dump(), sort_keys=True)
+        cache_key = hashlib.sha256(key_payload.encode("utf-8")).hexdigest()
+        now = time.monotonic()
+        cached_entry = self._sweep_cache.get(cache_key)
+        if cached_entry and (now - cached_entry[0]) < _SWEEP_CACHE_TTL:
+            out = dict(cached_entry[1])
+            out["cached"] = True
+            out["runtime_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+            return out
 
-        for i in range(len(sim_df)):
-            curr = sim_df.iloc[i]
-            date_str = curr["Date"].strftime("%Y-%m-%d") if hasattr(curr["Date"], "strftime") else str(curr["Date"])[:10]
-            close_price = float(curr["Close"])
-            score = float(curr["Signal_Score"])
-            is_last_day = (i == len(sim_df) - 1)
+        df = await data_service.get_history_df(clean_ticker, range_val=req.range, interval="1d")
+        if len(df) < 50:
+            raise ValueError(f"Insufficient historical bars ({len(df)}) for parameter sweep on {clean_ticker}.")
 
-            # Signal evaluation:
-            if strategy == "sma_cross":
-                s20 = float(curr["SMA_20"]) if "SMA_20" in curr and not np.isnan(curr["SMA_20"]) else close_price
-                s50 = float(curr["SMA_50"]) if "SMA_50" in curr and not np.isnan(curr["SMA_50"]) else close_price
-                buy_cond = s20 > s50
-                sell_cond = s20 < s50
+        enriched = prepare_enriched_df(df)
+        cfg = BacktestConfig(
+            strategy=req.strategy,
+            initial_capital=req.initial_capital,
+            buy_threshold=req.buy_threshold,
+            sell_threshold=req.sell_threshold,
+            commission_pct=req.commission_pct,
+            cost_model=req.cost_model,
+            fill_rule=req.fill_rule,
+            stop_loss_type=req.stop_loss_type,
+            stop_loss_value=req.stop_loss_value,
+            take_profit_type=req.take_profit_type,
+            take_profit_value=req.take_profit_value,
+            trailing_stop_type=req.trailing_stop_type,
+            trailing_stop_value=req.trailing_stop_value,
+            sizing_mode=req.sizing_mode,
+            fixed_fraction_pct=req.fixed_fraction_pct,
+            risk_per_trade_pct=req.risk_per_trade_pct,
+            atr_risk_multiple=req.atr_risk_multiple,
+            whole_shares=req.whole_shares,
+        )
+        rf_pct = settings.get_risk_free_rate(clean_ticker) * 100.0
+        result = run_parameter_sweep_df(
+            enriched,
+            cfg,
+            buy_thresholds=req.buy_thresholds,
+            sell_thresholds=req.sell_thresholds,
+            stop_loss_pcts=req.stop_loss_pcts,
+            metric=req.metric,
+            in_sample_pct=req.in_sample_pct,
+            risk_free_rate_pct=rf_pct,
+            ticker=clean_ticker,
+        )
+        result["range"] = req.range
+        result["cached"] = False
+        result["runtime_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+        self._sweep_cache[cache_key] = (time.monotonic(), dict(result))
+        return result
+
+    async def run_monte_carlo(self, req: MonteCarloRequest) -> Dict[str, Any]:
+        clean_ticker = req.ticker.strip().upper()
+        if req.trade_returns_pct is not None:
+            returns_list = list(req.trade_returns_pct)
+        else:
+            bt = await self.run_backtest(
+                ticker=clean_ticker,
+                strategy=req.strategy,
+                range_val=req.range,
+                initial_capital=req.initial_capital,
+                buy_threshold=req.buy_threshold,
+                sell_threshold=req.sell_threshold,
+                commission_pct=req.commission_pct,
+                cost_model=req.cost_model,
+                fill_rule=req.fill_rule,
+                stop_loss_type=req.stop_loss_type,
+                stop_loss_value=req.stop_loss_value,
+                take_profit_type=req.take_profit_type,
+                take_profit_value=req.take_profit_value,
+                trailing_stop_type=req.trailing_stop_type,
+                trailing_stop_value=req.trailing_stop_value,
+                sizing_mode=req.sizing_mode,
+                fixed_fraction_pct=req.fixed_fraction_pct,
+                risk_per_trade_pct=req.risk_per_trade_pct,
+                atr_risk_multiple=req.atr_risk_multiple,
+                whole_shares=req.whole_shares,
+            )
+            returns_list = [t["return_pct"] for t in bt["trades"]]
+
+        return run_monte_carlo_sim(
+            trade_returns_pct=returns_list,
+            initial_capital=req.initial_capital,
+            n_runs=req.n_runs,
+            seed=req.seed,
+            min_trades=req.min_trades,
+            ticker=clean_ticker,
+        )
+
+    # ── Basket Backtest (Single Batched Download, Cap 50, Progress Job) ──────
+
+    async def _resolve_basket_tickers(
+        self, req: BasketBacktestRequest, db: Optional[AsyncSession]
+    ) -> Tuple[List[str], str]:
+        survivorship_note = ""
+        if req.source == "universe":
+            if not req.universe_id:
+                raise ValueError("universe_id is required when source='universe'.")
+            raw_tickers = _load_universe_tickers(req.universe_id)
+            survivorship_note = SURVIVORSHIP_BIAS_WARNING
+        elif req.source == "watchlist":
+            if db is None:
+                raise ValueError("Database session unavailable to load watchlist.")
+            res = await db.execute(select(WatchlistItem.ticker).order_by(WatchlistItem.added_at.desc()))
+            raw_tickers = [str(r[0]).strip().upper() for r in res.all() if r[0]]
+            if not raw_tickers:
+                raise ValueError("Your watchlist is empty. Add tickers to the watchlist first.")
+        else:
+            raw_tickers = [str(t).strip().upper() for t in req.tickers if str(t).strip()]
+
+        deduped = list(dict.fromkeys(raw_tickers))
+        if not deduped:
+            raise ValueError("At least 1 ticker is required for a basket backtest.")
+        if len(deduped) > MAX_BASKET_TICKERS:
+            if req.source == "universe":
+                deduped = deduped[:MAX_BASKET_TICKERS]
             else:
-                buy_cond = score >= buy_threshold
-                sell_cond = score <= sell_threshold
+                raise ValueError(
+                    f"Basket backtest is capped at {MAX_BASKET_TICKERS} tickers (provided {len(deduped)})."
+                )
+        return deduped, survivorship_note
 
-            # Trading logic:
-            if not in_trade:
-                if buy_cond and not is_last_day:
-                    # Enter long position
-                    num_shares, buy_costs = calc_buy_allocation(cash, close_price)
-                    shares = num_shares
-                    trade_entry_cost = buy_costs
-                    total_commissions_paid += buy_costs
-                    cash = 0.0
-                    in_trade = True
-                    entry_price = close_price
-                    entry_date = date_str
-                    entry_idx = i
+    async def _execute_basket_job(
+        self,
+        job_id: str,
+        req: BasketBacktestRequest,
+        tickers: List[str],
+        survivorship_note: str,
+    ) -> Dict[str, Any]:
+        t0 = time.perf_counter()
+        indian_count = sum(1 for t in tickers if t.endswith((".NS", ".BO")))
+        is_indian_basket = indian_count >= (len(tickers) / 2.0)
+        bench_symbol = "^NSEI" if is_indian_basket else "SPY"
+        bench_name = "NIFTY 50" if is_indian_basket else "S&P 500 (SPY)"
+        rf_pct = (settings.RISK_FREE_RATE_INDIA if is_indian_basket else settings.RISK_FREE_RATE_US) * 100.0
+
+        download_list = list(tickers) + ([bench_symbol] if bench_symbol not in tickers else [])
+        loop = asyncio.get_event_loop()
+        ohlcv_map = await loop.run_in_executor(None, _batch_download_ohlcv_sync, download_list, req.range)
+        bench_map = _df_to_price_map(ohlcv_map.get(bench_symbol))
+
+        # First determine which tickers have sufficient history so equal-weight allocation splits across included tickers
+        valid_frames: List[Tuple[str, pd.DataFrame]] = []
+        skipped: List[Dict[str, str]] = []
+        for t in tickers:
+            tdf = ohlcv_map.get(t)
+            if tdf is None or tdf.empty:
+                skipped.append({"ticker": t, "reason": "No historical OHLCV data returned by provider"})
+            elif len(tdf) < 45:
+                skipped.append({"ticker": t, "reason": f"Only {len(tdf)} daily bars available (minimum 45 required)"})
             else:
-                # In trade - evaluate exit
-                if sell_cond or is_last_day:
-                    # Exit long position
-                    proceeds, sell_costs = calc_sell_proceeds(shares, close_price)
-                    total_commissions_paid += sell_costs
-                    trade_commissions = trade_entry_cost + sell_costs
-                    cost_basis = shares * entry_price
-                    pnl = proceeds - cost_basis
-                    ret_pct = (pnl / (cost_basis + trade_entry_cost)) * 100.0 if (cost_basis + trade_entry_cost) > 0 else 0.0
-                    holding_days = i - entry_idx
-                    exit_reason = "Signal Exit" if sell_cond else "End of Backtest"
+                valid_frames.append((t, tdf))
 
-                    trades.append({
-                        "trade_num": len(trades) + 1,
-                        "entry_date": entry_date,
-                        "exit_date": date_str,
-                        "entry_price": round(entry_price, 2),
-                        "exit_price": round(close_price, 2),
-                        "shares": round(shares, 4),
-                        "pnl": round(pnl, 2),
-                        "return_pct": round(ret_pct, 2),
-                        "holding_days": holding_days,
-                        "exit_reason": exit_reason,
-                        "commission_paid": round(trade_commissions, 2)
-                    })
+        per_ticker_runs: List[Tuple[str, Dict[str, Any]]] = []
+        alloc_cap = req.initial_capital / len(valid_frames) if valid_frames else req.initial_capital
+        done_count = len(skipped)
+        if job_id in self._basket_jobs:
+            self._basket_jobs[job_id]["progress_done"] = done_count
 
-                    cash = proceeds
-                    shares = 0.0
-                    in_trade = False
+        for t, tdf in valid_frames:
+            try:
+                enriched = prepare_enriched_df(tdf)
+                cfg = BacktestConfig(
+                    strategy=req.strategy,
+                    initial_capital=alloc_cap,
+                    buy_threshold=req.buy_threshold,
+                    sell_threshold=req.sell_threshold,
+                    commission_pct=req.commission_pct,
+                    cost_model=req.cost_model,
+                    fill_rule=req.fill_rule,
+                    stop_loss_type=req.stop_loss_type,
+                    stop_loss_value=req.stop_loss_value,
+                    take_profit_type=req.take_profit_type,
+                    take_profit_value=req.take_profit_value,
+                    trailing_stop_type=req.trailing_stop_type,
+                    trailing_stop_value=req.trailing_stop_value,
+                    sizing_mode=req.sizing_mode,
+                    fixed_fraction_pct=req.fixed_fraction_pct,
+                    risk_per_trade_pct=req.risk_per_trade_pct,
+                    atr_risk_multiple=req.atr_risk_multiple,
+                    whole_shares=req.whole_shares,
+                )
+                t_rf = settings.get_risk_free_rate(t) * 100.0
+                res = simulate_backtest_df(
+                    enriched,
+                    cfg,
+                    bench_price_map=None,
+                    bench_name=None,
+                    risk_free_rate_pct=t_rf,
+                    ticker=t,
+                    apply_warmup=True,
+                    compute_cost_impact=False,
+                    include_monthly=False,
+                )
+                per_ticker_runs.append((t, res))
+            except Exception as exc:
+                skipped.append({"ticker": t, "reason": f"Simulation failed: {exc}"})
+            done_count += 1
+            if job_id in self._basket_jobs:
+                self._basket_jobs[job_id]["progress_done"] = done_count
+            await asyncio.sleep(0)  # Yield to event loop so status polling remains responsive
 
-            # Daily portfolio valuation
-            current_strat_value = cash + (shares * close_price)
-            current_bh_value = bh_shares * close_price
+        # Re-scale equal-weight initial capital cleanly if any ticker failed mid-run
+        effective_initial = alloc_cap * len(per_ticker_runs) if per_ticker_runs else req.initial_capital
+        agg = aggregate_basket_results(
+            per_ticker_runs,
+            initial_capital=effective_initial,
+            bench_price_map=bench_map,
+            bench_name=bench_name,
+            risk_free_rate_pct=rf_pct,
+        )
 
-            # Benchmark valuation
-            current_bench_price = bench_price_map.get(date_str, last_known_bench_price)
-            if current_bench_price is not None:
-                last_known_bench_price = current_bench_price
-            bench_equity_val = round(initial_capital * (current_bench_price / first_bench_price), 2) if (first_bench_price and current_bench_price) else None
-
-            equity_curve.append({
-                "date": date_str,
-                "strategy_equity": round(current_strat_value, 2),
-                "buy_and_hold_equity": round(current_bh_value, 2),
-                "benchmark_equity": bench_equity_val,
-                "close": round(close_price, 2),
-                "signal_score": round(score, 1),
-                "in_position": in_trade
-            })
-
-        # Summary performance metrics
-        final_strat_equity = equity_curve[-1]["strategy_equity"]
-        final_bh_equity = equity_curve[-1]["buy_and_hold_equity"]
-
-        strat_return = ((final_strat_equity / initial_capital) - 1.0) * 100.0
-        bh_return = ((final_bh_equity / initial_capital) - 1.0) * 100.0
-
-        n_days = len(equity_curve)
-        years = max(n_days / 252.0, 0.1)
-
-        strat_cagr = (((final_strat_equity / initial_capital) ** (1.0 / years)) - 1.0) * 100.0 if final_strat_equity > 0 else -100.0
-        bh_cagr = (((final_bh_equity / initial_capital) ** (1.0 / years)) - 1.0) * 100.0 if final_bh_equity > 0 else -100.0
-
-        # Drawdown and Volatility calculations
-        strat_eq_arr = np.array([pt["strategy_equity"] for pt in equity_curve])
-        bh_eq_arr = np.array([pt["buy_and_hold_equity"] for pt in equity_curve])
-
-        strat_cummax = np.maximum.accumulate(strat_eq_arr)
-        strat_drawdowns = (strat_eq_arr - strat_cummax) / strat_cummax
-        strat_max_dd = float(np.min(strat_drawdowns) * 100.0)
-
-        bh_cummax = np.maximum.accumulate(bh_eq_arr)
-        bh_drawdowns = (bh_eq_arr - bh_cummax) / bh_cummax
-        bh_max_dd = float(np.min(bh_drawdowns) * 100.0)
-
-        # Market-aware Risk-Free Rate for Sharpe Calculation
-        rf_dec = settings.get_risk_free_rate(clean_ticker)
-        rf_rate = rf_dec * 100.0
-
-        strat_returns = pd.Series(strat_eq_arr).pct_change().dropna()
-        strat_ann_vol = float(strat_returns.std() * np.sqrt(252) * 100.0) if len(strat_returns) > 1 else 0.0
-
-        bh_returns = pd.Series(bh_eq_arr).pct_change().dropna()
-        bh_ann_vol = float(bh_returns.std() * np.sqrt(252) * 100.0) if len(bh_returns) > 1 else 0.0
-
-        strat_sharpe = round((strat_cagr - rf_rate) / strat_ann_vol, 2) if strat_ann_vol > 0 else 0.0
-        bh_sharpe = round((bh_cagr - rf_rate) / bh_ann_vol, 2) if bh_ann_vol > 0 else 0.0
-
-        # Benchmark Summary Metrics (if available)
-        bench_eq_vals = [pt["benchmark_equity"] for pt in equity_curve if pt["benchmark_equity"] is not None]
-        bench_return_pct = None
-        bench_cagr_pct = None
-        bench_sharpe_ratio = None
-        bench_max_dd = None
-
-        if len(bench_eq_vals) == len(equity_curve) and len(bench_eq_vals) > 0:
-            final_bench_eq = bench_eq_vals[-1]
-            bench_return_pct = round(((final_bench_eq / initial_capital) - 1.0) * 100.0, 2)
-            bench_cagr_pct = round((((final_bench_eq / initial_capital) ** (1.0 / years)) - 1.0) * 100.0, 2) if final_bench_eq > 0 else -100.0
-            bench_eq_np = np.array(bench_eq_vals)
-            bench_cummax = np.maximum.accumulate(bench_eq_np)
-            bench_dds = (bench_eq_np - bench_cummax) / bench_cummax
-            bench_max_dd = round(float(np.min(bench_dds) * 100.0), 2)
-            bench_ret_series = pd.Series(bench_eq_np).pct_change().dropna()
-            bench_vol = float(bench_ret_series.std() * np.sqrt(252) * 100.0) if len(bench_ret_series) > 1 else 0.0
-            bench_sharpe_ratio = round((bench_cagr_pct - rf_rate) / bench_vol, 2) if bench_vol > 0 else 0.0
-
-        # Trade metrics
-        total_trades = len(trades)
-        winning_trades = sum(1 for t in trades if t["pnl"] > 0)
-        losing_trades = sum(1 for t in trades if t["pnl"] <= 0)
-        win_rate = round((winning_trades / total_trades * 100.0), 2) if total_trades > 0 else 0.0
-
-        gross_profit = sum(t["pnl"] for t in trades if t["pnl"] > 0)
-        gross_loss = abs(sum(t["pnl"] for t in trades if t["pnl"] < 0))
-        profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else (99.0 if gross_profit > 0 else 1.0)
-
-        avg_trade_return = round(sum(t["return_pct"] for t in trades) / total_trades, 2) if total_trades > 0 else 0.0
-
-        summary = {
-            "initial_capital": round(initial_capital, 2),
-            "final_strategy_value": round(final_strat_equity, 2),
-            "final_buy_and_hold_value": round(final_bh_equity, 2),
-            "strategy_return_pct": round(strat_return, 2),
-            "buy_and_hold_return_pct": round(bh_return, 2),
-            "strategy_cagr_pct": round(strat_cagr, 2),
-            "buy_and_hold_cagr_pct": round(bh_cagr, 2),
-            "strategy_max_drawdown_pct": round(strat_max_dd, 2),
-            "buy_and_hold_max_drawdown_pct": round(bh_max_dd, 2),
-            "strategy_sharpe_ratio": strat_sharpe,
-            "buy_and_hold_sharpe_ratio": bh_sharpe,
-            "strategy_annualized_volatility_pct": round(strat_ann_vol, 2),
-            "benchmark_name": bench_name,
-            "benchmark_return_pct": bench_return_pct,
-            "benchmark_cagr_pct": bench_cagr_pct,
-            "benchmark_sharpe_ratio": bench_sharpe_ratio,
-            "benchmark_max_drawdown_pct": bench_max_dd,
-            "risk_free_rate_used": round(rf_rate, 2),
-            "cost_model_used": effective_cost_model,
-            "total_commissions_paid": round(total_commissions_paid, 2),
-            "total_trades": total_trades,
-            "winning_trades": winning_trades,
-            "losing_trades": losing_trades,
-            "win_rate_pct": win_rate,
-            "profit_factor": profit_factor,
-            "avg_trade_return_pct": avg_trade_return
+        payload = {
+            "job_id": job_id,
+            "status": "completed",
+            "progress_done": len(tickers),
+            "progress_total": len(tickers),
+            "runtime_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "source": req.source,
+            "universe_id": req.universe_id,
+            "fill_rule": req.fill_rule,
+            "initial_capital": round(effective_initial, 2),
+            "included_count": agg["included_count"],
+            "skipped_count": len(skipped),
+            "aggregate_final_equity": agg["aggregate_final_equity"],
+            "aggregate_return_pct": agg["aggregate_return_pct"],
+            "aggregate_cagr_pct": agg["aggregate_cagr_pct"],
+            "aggregate_sharpe_ratio": agg["aggregate_sharpe_ratio"],
+            "aggregate_max_drawdown_pct": agg["aggregate_max_drawdown_pct"],
+            "buy_and_hold_return_pct": agg["buy_and_hold_return_pct"],
+            "benchmark_name": agg["benchmark_name"],
+            "benchmark_return_pct": agg["benchmark_return_pct"],
+            "dispersion": agg["dispersion"],
+            "per_ticker": agg["per_ticker"],
+            "skipped_tickers": skipped,
+            "equity_curve": agg["equity_curve"],
+            "survivorship_bias_warning": survivorship_note,
+            "error": None,
+            "disclaimer": BACKTEST_DISCLAIMER,
         }
+        self._basket_jobs[job_id] = payload
+        return payload
 
-        return {
-            "ticker": clean_ticker,
-            "strategy": strategy,
-            "range": range_val,
-            "summary": summary,
-            "equity_curve": equity_curve,
-            "trades": trades
+    async def run_basket_backtest(
+        self, req: BasketBacktestRequest, db: Optional[AsyncSession] = None
+    ) -> Dict[str, Any]:
+        tickers, survivorship_note = await self._resolve_basket_tickers(req, db)
+        job_id = uuid.uuid4().hex[:12]
+
+        initial_state = {
+            "job_id": job_id,
+            "status": "running",
+            "progress_done": 0,
+            "progress_total": len(tickers),
+            "runtime_ms": 0.0,
+            "source": req.source,
+            "universe_id": req.universe_id,
+            "fill_rule": req.fill_rule,
+            "initial_capital": req.initial_capital,
+            "included_count": 0,
+            "skipped_count": 0,
+            "survivorship_bias_warning": survivorship_note,
+            "disclaimer": BACKTEST_DISCLAIMER,
         }
+        self._basket_jobs[job_id] = initial_state
+
+        if req.async_job:
+            async def _bg() -> None:
+                try:
+                    await self._execute_basket_job(job_id, req, tickers, survivorship_note)
+                except Exception as exc:
+                    self._basket_jobs[job_id]["status"] = "failed"
+                    self._basket_jobs[job_id]["error"] = str(exc)
+
+            asyncio.create_task(_bg())
+            return initial_state
+
+        return await self._execute_basket_job(job_id, req, tickers, survivorship_note)
+
+    def get_basket_job_status(self, job_id: str) -> Optional[Dict[str, Any]]:
+        return self._basket_jobs.get(job_id)
+
 
 backtester_service = BacktesterService()

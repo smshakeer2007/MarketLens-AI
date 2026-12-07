@@ -117,6 +117,39 @@ export const MethodologyPage: React.FC = () => {
           </div>
         </div>
 
+        {/* Phase 7 Backtesting Execution Realism & Validation Methodology */}
+        <div className="bg-white dark:bg-fintech-card p-6 rounded-2xl border border-slate-200 dark:border-fintech-cardBorder space-y-3">
+          <div className="flex items-center space-x-3">
+            <ShieldCheck className="w-5 h-5 text-rose-500" />
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              Backtesting Execution Realism, Risk Exits &amp; Validation
+            </h2>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Backtests are historical simulations — NOT predictions and NOT investment advice. Every assumption is disclosed explicitly:
+          </p>
+          <ul className="text-sm text-slate-600 dark:text-slate-300 space-y-2 list-disc pl-5 leading-relaxed">
+            <li>
+              <strong>Fill Timing (Zero Look-Ahead):</strong> By default (<code>next_open</code>), a signal computed from day <em>T</em>&apos;s closing price executes at day <em>T+1</em>&apos;s opening price. An optional legacy <code>same_close</code> mode is provided strictly for reproducing earlier runs and is explicitly labeled optimistic.
+            </li>
+            <li>
+              <strong>Adjusted Prices:</strong> All backtests use split- and dividend-adjusted daily OHLCV bars (<code>yfinance auto_adjust=True</code>) so stock splits and dividends do not distort returns or trigger false stops.
+            </li>
+            <li>
+              <strong>Gap &amp; Same-Bar Assumptions:</strong> If a bar opens beyond an active stop-loss or trailing stop, the exit fills at the bar&apos;s <em>Open</em> (worse than the stop price) and is marked <code>GAP</code>. If both stop and take-profit touch inside the same daily bar, the <strong>stop is assumed hit first</strong> (conservative). Trailing stops ratchet upward only after each bar&apos;s stop check completes.
+            </li>
+            <li>
+              <strong>Sizing &amp; Costs:</strong> Supports All-In, Fixed Fraction, and Volatility-Targeted (ATR risk) sizing with whole-share rounding, minimum 1 share, and a hard cap at 100% cash (no leverage). Both Standard (0.1%/leg) and India Realistic Delivery costs (STT, stamp duty, NSE/SEBI fees, 18% GST, ₹15.34 DP sell charge) apply to every fill including stop and target exits.
+            </li>
+            <li>
+              <strong>Walk-Forward, Parameter Sweeps &amp; Overfitting:</strong> Walk-forward validation selects parameters strictly inside training windows and applies them unchanged to unseen test windows. Parameter sweeps are capped at 150 combinations, grey out cells with fewer than 10 trades, report neighbourhood stability, and display a multiple-testing warning with the in-sample vs out-of-sample gap.
+            </li>
+            <li>
+              <strong>Monte Carlo &amp; Survivorship Bias:</strong> Trade-return bootstrapping (minimum 20 trades) reshuffles past returns assuming trade independence — it illustrates sequence risk and does not predict future results. Basket backtests over today&apos;s index constituents (e.g., NIFTY 50) carry an explicit survivorship-bias warning.
+            </li>
+          </ul>
+        </div>
+
         {/* Legal Disclaimer Box */}
         <div className="bg-amber-500/10 border border-amber-500/20 p-6 rounded-2xl text-amber-900 dark:text-amber-200 text-xs leading-relaxed">
           <h3 className="font-bold text-sm uppercase tracking-wider mb-2 text-amber-600 dark:text-amber-400">

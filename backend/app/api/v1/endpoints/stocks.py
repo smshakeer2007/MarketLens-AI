@@ -472,7 +472,7 @@ async def stock_live_websocket(websocket: WebSocket, ticker: str):
         logger.error(f"WebSocket error for {clean_ticker}: {e}")
 
 @router.get("/{ticker}/fundamentals", response_model=StockFundamentalsResponse)
-async def get_stock_fundamentals(ticker: str):
+async def get_stock_fundamentals(ticker: str, db: AsyncSession = Depends(get_db)):
     """
     Retrieves complete fundamental analysis:
     ratios (P/E, P/B, ROE, ROCE, D/E, interest coverage, margins),
@@ -481,7 +481,7 @@ async def get_stock_fundamentals(ticker: str):
     shareholding pattern, approximate valuation percentile, and combined technical-fundamental verdict.
     """
     try:
-        return await fundamental_service.get_fundamentals(ticker)
+        return await fundamental_service.get_fundamentals(ticker, db=db)
     except Exception as e:
         logger.error(f"Error computing fundamentals for {ticker}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Failed to compute fundamentals for '{ticker}': {str(e)}")

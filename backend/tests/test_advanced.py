@@ -426,3 +426,50 @@ class TestAdvancedApiEndpoints:
                 assert r4.status_code == 200, r4.text
                 assert len(r4.json()["items"]) == 5
                 assert r4.json()["last_refreshed"]
+
+    @pytest.mark.asyncio
+    async def test_daily_mtf_score_equals_main_trend_and_screener_score(self):
+        """
+        Regression test (Part A): the Daily row of /multi-timeframe MUST equal the Stock Page
+        /trend Signal Score AND Screener compute_technical_metrics Signal Score for the same 1y data,
+        even when 5y history has a different bar count or different intraday last bar.
+        """
+        from backend.app.services.screener_service import compute_technical_metrics
+
+        dates_5y = pd.bdate_range("2021-01-01", periods=1250)
+        rng = np.random.default_rng(123)
+        close_5y = 300.0 * np.cumprod(1 + rng.normal(0.0004, 0.015, len(dates_5y)))
+        df_5y = pd.DataFrame({
+            "Date": dates_5y,
+            "Open": close_5y * 0.997,
+            "High": close_5y * 1.012,
+            "Low": close_5y * 0.988,
+            "Close": close_5y,
+            "Volume": rng.integers(50_000, 300_000, len(dates_5y)).astype(float),
+        })
+        df_1y = df_5y.iloc[-250:].copy().reset_index(drop=True)
+        # Perturb 5y's last close slightly (simulating a stale/different intraday tick on the 5y cache)
+        df_5y_perturbed = df_5y.copy()
+        df_5y_perturbed.loc[df_5y_perturbed.index[-1], "Close"] *= 0.94
+
+        async def _fake_history(ticker, range_val="1y", interval="1d", db=None):
+            return df_1y.copy() if range_val == "1y" else df_5y_perturbed.copy()
+
+        transport = ASGITransport(app=app)
+        with patch("backend.app.services.data_service.data_service.get_history_df", side_effect=_fake_history), \
+             patch("backend.app.services.advanced_analysis_service.data_service.get_history_df", side_effect=_fake_history):
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                r_trend = await client.get("/api/v1/stocks/NRBBEARING.NS/trend?range=1y")
+                assert r_trend.status_code == 200, r_trend.text
+                trend_score = r_trend.json()["signal_score"]["score"]
+
+                r_mtf = await client.get("/api/v1/stocks/NRBBEARING.NS/multi-timeframe")
+                assert r_mtf.status_code == 200, r_mtf.text
+                mtf_daily = r_mtf.json()["timeframes"][0]
+                assert mtf_daily["timeframe"] == "daily"
+                assert mtf_daily["bars_count"] == len(df_1y)
+                assert mtf_daily["signal_score"] == trend_score
+
+                scr_score = compute_technical_metrics(df_1y)["signal_score"]
+                assert scr_score == trend_score
+

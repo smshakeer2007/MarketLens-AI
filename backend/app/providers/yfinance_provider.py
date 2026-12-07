@@ -48,6 +48,8 @@ RANGE_MAPPING = {
     "6m": "6mo",
     "6mo": "6mo",
     "1y": "1y",
+    "2y": "2y",
+    "3y": "3y",
     "5y": "5y",
     "max": "max",
     "ytd": "ytd"

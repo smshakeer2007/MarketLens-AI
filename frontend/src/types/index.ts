@@ -268,8 +268,15 @@ export interface CompareResponse {
   correlation_pairs: CorrelationPair[];
 }
 
+export interface MonthlyReturnRow {
+  year: number;
+  months: Record<string, number | null>;
+  ytd_pct: number | null;
+}
+
 export interface TradeLog {
   trade_num: number;
+  signal_date?: string | null;
   entry_date: string;
   exit_date: string;
   entry_price: number;
@@ -280,6 +287,9 @@ export interface TradeLog {
   holding_days: number;
   exit_reason: string;
   commission_paid?: number;
+  stop_price?: number | null;
+  target_price?: number | null;
+  gap_filled?: boolean;
 }
 
 export interface EquityPoint {
@@ -287,6 +297,8 @@ export interface EquityPoint {
   strategy_equity: number;
   buy_and_hold_equity: number;
   benchmark_equity?: number | null;
+  drawdown_pct?: number;
+  buy_and_hold_drawdown_pct?: number;
   close: number;
   signal_score?: number | null;
   in_position: boolean;
@@ -313,12 +325,25 @@ export interface BacktestSummary {
   risk_free_rate_used?: number;
   cost_model_used?: string;
   total_commissions_paid?: number;
+  gross_strategy_return_pct?: number;
+  cost_impact_pct?: number;
   total_trades: number;
   winning_trades: number;
   losing_trades: number;
   win_rate_pct: number;
   profit_factor: number;
   avg_trade_return_pct: number;
+  fill_rule?: string;
+  price_adjustment_note?: string;
+  sizing_mode?: string;
+  avg_win_pct?: number | null;
+  avg_loss_pct?: number | null;
+  expectancy_pct?: number | null;
+  longest_losing_streak?: number;
+  avg_holding_days?: number;
+  exposure_pct?: number;
+  min_trades_warning?: string;
+  same_bar_assumption_note?: string;
 }
 
 export interface BacktestResponse {
@@ -328,6 +353,8 @@ export interface BacktestResponse {
   summary: BacktestSummary;
   equity_curve: EquityPoint[];
   trades: TradeLog[];
+  monthly_returns?: MonthlyReturnRow[];
+  disclaimer?: string;
 }
 
 export interface WatchlistItemResponse {
