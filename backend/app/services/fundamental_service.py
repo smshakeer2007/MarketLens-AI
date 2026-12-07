@@ -9,6 +9,7 @@ from backend.app.services.data_service import data_service
 from backend.app.services.indicator_service import IndicatorService
 from backend.app.services.trend_service import TrendService
 from backend.app.schemas.fundamental import (
+    EarningsQualityFlag,
     StockFundamentalsResponse,
     RatioItem,
     AnnualFinancialTrend,
@@ -57,47 +58,183 @@ class FundamentalService:
         """
         Extracts dividend yield as a percentage (e.g. 1.66 for 1.66%).
 
-        Newer yfinance returns ``dividendYield`` already in percentage points
-        (e.g. 1.66 for 1.66%, 0.31 for 0.31%), whereas ``trailingAnnualDividendYield``
-        is always a decimal ratio (e.g. 0.0166). We prefer ``trailingAnnualDividendYield``
-        or ``dividendRate / price``, and fall back to ``dividendYield`` without double-scaling.
+        Sanity guards (because yfinance dividendYield semantics have changed across versions):
+          - Computes yield from native-currency dividendRate / price when available.
+          - Compares available positive sources: if two sources disagree by more than
+            a factor of 5 (max/min > 5.0), returns None and logs the reason.
+          - If the computed yield exceeds 25.0%, returns None and logs the reason.
         """
         if not info:
             return None
 
-        # 1. Prefer native-currency dividendRate / price (avoids Yahoo's ADR USD/INR
-        # mismatch in trailingAnnualDividendYield on dual-listed stocks like INFY.NS).
+        rate_yield: Optional[float] = None
         div_rate = info.get("dividendRate")
         price = info.get("currentPrice") or info.get("regularMarketPrice") or info.get("previousClose")
         if div_rate is not None and price is not None:
             try:
                 dr, pr = float(div_rate), float(price)
                 if math.isfinite(dr) and math.isfinite(pr) and pr > 0 and dr >= 0:
-                    return round((dr / pr) * 100.0, 2)
+                    rate_yield = round((dr / pr) * 100.0, 2)
             except (TypeError, ValueError):
                 pass
 
-        # 2. Next prefer dividendYield (already percentage in yfinance >=0.2.50)
+        dy_pct: Optional[float] = None
         dy = info.get("dividendYield")
         if dy is not None:
             try:
                 v = float(dy)
                 if math.isfinite(v) and v >= 0:
-                    return round(v, 2)
+                    dy_pct = round(v, 2)
             except (TypeError, ValueError):
                 pass
 
-        # 3. Fallback to trailingAnnualDividendYield (decimal ratio)
+        trailing_pct: Optional[float] = None
         trailing_dy = info.get("trailingAnnualDividendYield")
         if trailing_dy is not None:
             try:
                 v = float(trailing_dy)
                 if math.isfinite(v) and v >= 0:
-                    return round(v * 100.0, 2)
+                    trailing_pct = round(v * 100.0, 2)
             except (TypeError, ValueError):
                 pass
 
-        return None
+        # Sanity check: compare primary pair when both are positive
+        # Prefer (rate_yield vs dy_pct) when both exist (both native currency);
+        # otherwise compare (dy_pct vs trailing_pct).
+        pair: Optional[tuple] = None
+        pair_names = ("", "")
+        if rate_yield is not None and dy_pct is not None and rate_yield > 0 and dy_pct > 0:
+            pair = (rate_yield, dy_pct)
+            pair_names = ("dividendRate/price", "dividendYield")
+        elif rate_yield is None and dy_pct is not None and trailing_pct is not None and dy_pct > 0 and trailing_pct > 0:
+            pair = (dy_pct, trailing_pct)
+            pair_names = ("dividendYield", "trailingAnnualDividendYield*100")
+
+        if pair is not None:
+            lo, hi = min(pair), max(pair)
+            if lo > 0 and (hi / lo) > 5.0:
+                logger.warning(
+                    "Dividend yield sanity guard triggered: %s (%.2f%%) and %s (%.2f%%) disagree by %.1fx (>5x); returning None.",
+                    pair_names[0], pair[0], pair_names[1], pair[1], hi / lo,
+                )
+                return None
+
+        chosen = rate_yield if rate_yield is not None else (dy_pct if dy_pct is not None else trailing_pct)
+        if chosen is None:
+            return None
+
+        if chosen > 25.0:
+            logger.warning(
+                "Dividend yield sanity guard triggered: computed yield %.2f%% exceeds 25%% threshold; returning None.",
+                chosen,
+            )
+            return None
+
+        return chosen
+
+    @classmethod
+    def assess_earnings_quality(
+        cls,
+        info: Dict[str, Any],
+        financials: Optional[Dict[str, Any]] = None,
+        quarterly_financials: Optional[Dict[str, Any]] = None,
+    ) -> EarningsQualityFlag:
+        """
+        Descriptive earnings-quality check (not investment advice).
+
+        Flags when:
+          1. Net profit margin exceeds operating margin by > 10 percentage points, OR
+          2. Non-operating / security gain rows account for > 25% of positive Net Income
+             (checked on trailing 4 quarters when available, or latest annual statement).
+        """
+        npm_raw = info.get("profitMargins")
+        opm_raw = info.get("operatingMargins")
+        net_margin_pct: Optional[float] = None
+        operating_margin_pct: Optional[float] = None
+        margin_gap_pct: Optional[float] = None
+
+        try:
+            if npm_raw is not None and math.isfinite(float(npm_raw)):
+                net_margin_pct = round(float(npm_raw) * 100.0, 2)
+            if opm_raw is not None and math.isfinite(float(opm_raw)):
+                operating_margin_pct = round(float(opm_raw) * 100.0, 2)
+            if net_margin_pct is not None and operating_margin_pct is not None:
+                margin_gap_pct = round(net_margin_pct - operating_margin_pct, 2)
+        except (TypeError, ValueError):
+            pass
+
+        # Check non-operating / security gains as a share of Net Income
+        non_op_share_pct: Optional[float] = None
+        gain_keys = [
+            "Gain On Sale Of Security",
+            "Other Non Operating Income Expenses",
+            "Other Income Expense",
+            "Special Income Charges",
+        ]
+
+        def _compute_non_op_share(stmt: Dict[str, Any], take_n: int) -> Optional[float]:
+            if not stmt:
+                return None
+            ni_map = cls._extract_metric_from_statement(stmt, ["Net Income", "Net Income Common Stockholders"])
+            dates = sorted([d for d, v in ni_map.items() if v is not None], reverse=True)[:take_n]
+            if not dates:
+                return None
+            total_ni = sum(float(ni_map[d]) for d in dates if ni_map.get(d) is not None)
+            if total_ni <= 0:
+                return None
+            # Prefer specific security-gain row if present, else sum positive non-op items without double counting
+            # (Note: Other Income Expense often equals Gain On Sale Of Security + Other Non Operating Income)
+            sec_gain_map = cls._extract_metric_from_statement(stmt, ["Gain On Sale Of Security"])
+            other_inc_map = cls._extract_metric_from_statement(stmt, ["Other Income Expense"])
+            other_nonop_map = cls._extract_metric_from_statement(stmt, ["Other Non Operating Income Expenses"])
+
+            candidates: List[float] = []
+            for m in (sec_gain_map, other_inc_map, other_nonop_map):
+                if m:
+                    s = sum(float(m[d]) for d in dates if m.get(d) is not None)
+                    if math.isfinite(s):
+                        candidates.append(s)
+            if not candidates:
+                return None
+            max_gain = max(candidates)
+            if max_gain <= 0:
+                return 0.0
+            return round((max_gain / total_ni) * 100.0, 1)
+
+        if quarterly_financials:
+            non_op_share_pct = _compute_non_op_share(quarterly_financials, take_n=4)
+        if non_op_share_pct is None and financials:
+            non_op_share_pct = _compute_non_op_share(financials, take_n=1)
+
+        has_margin_gap = margin_gap_pct is not None and margin_gap_pct > 10.0
+        has_large_non_op = non_op_share_pct is not None and non_op_share_pct > 25.0
+        has_warning = bool(has_margin_gap or has_large_non_op)
+
+        message = ""
+        if has_warning:
+            details: List[str] = []
+            if has_margin_gap:
+                details.append(
+                    f"net margin ({net_margin_pct:.1f}%) exceeds operating margin ({operating_margin_pct:.1f}%) by {margin_gap_pct:.1f} pp"
+                )
+            if has_large_non_op:
+                details.append(
+                    f"non-operating gains represent ~{non_op_share_pct:.1f}% of net income"
+                )
+            detail_str = "; ".join(details)
+            message = (
+                f"Earnings include large non-operating gains ({detail_str}), "
+                "so P/E and ROE may overstate profitability."
+            )
+
+        return EarningsQualityFlag(
+            has_warning=has_warning,
+            message=message,
+            net_margin_pct=net_margin_pct,
+            operating_margin_pct=operating_margin_pct,
+            margin_gap_pct=margin_gap_pct,
+            non_operating_share_pct=non_op_share_pct,
+        )
 
     @staticmethod
     def _extract_metric_from_statement(stmt_dict: Dict[str, Dict[str, Any]], possible_names: List[str]) -> Dict[str, Optional[float]]:
@@ -1293,6 +1430,12 @@ class FundamentalService:
             "Past accounting metrics and quantitative scoring models do not guarantee future returns."
         )
 
+        earnings_quality = self.assess_earnings_quality(
+            info=info,
+            financials=financials,
+            quarterly_financials=quarterly_financials,
+        )
+
         return StockFundamentalsResponse(
             ticker=clean_ticker,
             company_name=company_name,
@@ -1309,6 +1452,7 @@ class FundamentalService:
             altman_z_score=altman,
             fundamental_score=fund_score,
             combined_verdict=combined_verdict,
+            earnings_quality=earnings_quality,
             last_refreshed=last_refreshed,
             disclaimer=disclaimer
         )

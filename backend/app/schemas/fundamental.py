@@ -122,6 +122,15 @@ class CombinedVerdict(BaseModel):
     thresholds_used: str = ""
     disclaimer: str
 
+class EarningsQualityFlag(BaseModel):
+    has_warning: bool = False
+    message: str = ""
+    net_margin_pct: Optional[float] = None
+    operating_margin_pct: Optional[float] = None
+    margin_gap_pct: Optional[float] = None
+    non_operating_share_pct: Optional[float] = None
+
+
 class StockFundamentalsResponse(BaseModel):
     ticker: str
     company_name: str
@@ -138,5 +147,6 @@ class StockFundamentalsResponse(BaseModel):
     altman_z_score: AltmanZScoreResult
     fundamental_score: FundamentalScoreResult
     combined_verdict: CombinedVerdict
+    earnings_quality: EarningsQualityFlag = EarningsQualityFlag()
     last_refreshed: str
     disclaimer: str

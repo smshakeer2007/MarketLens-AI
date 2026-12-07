@@ -233,3 +233,64 @@ def test_interest_coverage_missing_not_fabricated_99x():
     assert ic.display_value == "N/A"
     assert dy.value == pytest.approx(0.31, 0.01)
 
+
+def test_dividend_yield_sanity_guards():
+    """Sanity guards: return None if yield > 25% or two positive sources disagree by > 5x."""
+    # Exceeds 25% cap
+    assert FundamentalService.extract_dividend_yield_pct({"dividendYield": 32.0}) is None
+    assert FundamentalService.extract_dividend_yield_pct({"currentPrice": 100.0, "dividendRate": 30.0}) is None
+    # Disagreement > 5x between dividendRate/price (1.0%) and dividendYield (6.0%)
+    assert FundamentalService.extract_dividend_yield_pct({
+        "currentPrice": 100.0,
+        "dividendRate": 1.0,
+        "dividendYield": 6.0,
+    }) is None
+    # Disagreement > 5x between dividendYield (5.0%) and trailingAnnualDividendYield*100 (0.5%) when dividendRate absent
+    assert FundamentalService.extract_dividend_yield_pct({
+        "dividendYield": 5.0,
+        "trailingAnnualDividendYield": 0.005,
+    }) is None
+    # Reasonable agreement (within 5x) and <= 25% passes cleanly
+    assert FundamentalService.extract_dividend_yield_pct({
+        "currentPrice": 100.0,
+        "dividendRate": 3.0,
+        "dividendYield": 3.1,
+    }) == pytest.approx(3.0, 0.01)
+
+
+def test_earnings_quality_flag_margin_gap_and_non_operating_gains():
+    """Synthetic tests for descriptive earnings-quality warning (e.g. GOOGL-like security gains)."""
+    # 1. Net margin exceeds operating margin by > 10 pp (50% vs 33%) + large security gains
+    googl_like_info = {"profitMargins": 0.5003, "operatingMargins": 0.3332}
+    googl_like_qfin = {
+        "Net Income": {"2026-09-30": 26e9, "2026-06-30": 112e9, "2026-03-31": 62e9, "2025-12-31": 35e9},
+        "Gain On Sale Of Security": {"2026-09-30": -9e9, "2026-06-30": 98e9, "2026-03-31": 37e9, "2025-12-31": 2e9},
+    }
+    flag = FundamentalService.assess_earnings_quality(googl_like_info, quarterly_financials=googl_like_qfin)
+    assert flag.has_warning is True
+    assert flag.margin_gap_pct == pytest.approx(16.71, 0.05)
+    assert flag.non_operating_share_pct is not None and flag.non_operating_share_pct > 50.0
+    assert "non-operating gains" in flag.message.lower()
+    assert "p/e and roe" in flag.message.lower()
+    assert "buy" not in flag.message.lower() and "sell" not in flag.message.lower()
+
+    # 2. Normal operating company (operating margin > net margin, no large non-op gains)
+    normal_info = {"profitMargins": 0.25, "operatingMargins": 0.31}
+    normal_fin = {
+        "Net Income": {"2026-03-31": 1000.0},
+        "Other Non Operating Income Expenses": {"2026-03-31": 50.0},
+    }
+    clean = FundamentalService.assess_earnings_quality(normal_info, financials=normal_fin)
+    assert clean.has_warning is False
+    assert clean.message == ""
+
+    # 3. Margin gap <= 10pp but non-operating gains > 25% of net income still triggers flag
+    nonop_only_info = {"profitMargins": 0.20, "operatingMargins": 0.14}
+    nonop_only_fin = {
+        "Net Income": {"2026-03-31": 1000.0},
+        "Gain On Sale Of Security": {"2026-03-31": 400.0},
+    }
+    flag2 = FundamentalService.assess_earnings_quality(nonop_only_info, financials=nonop_only_fin)
+    assert flag2.has_warning is True
+    assert flag2.non_operating_share_pct == pytest.approx(40.0, 0.1)
+

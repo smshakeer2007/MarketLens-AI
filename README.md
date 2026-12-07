@@ -153,10 +153,11 @@ flowchart TD
 
 ### 11. Cached Multi-Universe Stock Screener (Phase 3)
 - **Live-Verified Universe Files (`backend/app/data/universes/`)**:
-  - `NIFTY 50 (50)` — Indian NSE NIFTY 50 constituents (`nifty50.json`)
-  - `NIFTY Next 50 (50)` — Indian NSE NIFTY Next 50 constituents (`nifty_next50.json`)
-  - `India Curated Mid & Small Cap (50)` — Curated subset of liquid NSE mid/small-cap equities (`india_mid_small.json`)
-  - `US Top Large Caps (S&P 100 Subset) (90)` — Verified US large-cap equities across all 11 GICS sectors (`us_largecap.json`)
+  - `NIFTY 50 (50)` — Indian NSE NIFTY 50 constituents (`nifty50.json`, as of `2026-12-07`)
+  - `NIFTY Next 50 (50)` — Indian NSE NIFTY Next 50 constituents (`nifty_next50.json`, as of `2026-12-07`)
+  - `India Curated Mid & Small Cap (50)` — Curated subset of liquid NSE mid/small-cap equities (`india_mid_small.json`, as of `2026-12-07`)
+  - `US Top Large Caps (S&P 100 Subset) (90)` — Verified US large-cap equities across all 11 GICS sectors (`us_largecap.json`, as of `2026-12-07`)
+  - **Static Lists Note:** Universe constituent files are static JSON lists (`as_of` date shown in the Screener UI). Index constituents change periodically and require manual refresh.
 - **Snapshot Architecture (SQLite + Background Refresh)**:
   - Queries (`POST /api/v1/screener`) execute exclusively against the cached SQLite snapshot (`screener_snapshots`) — zero live yfinance calls per screen.
   - Background refresh (`POST /api/v1/screener/refresh` + progress polling via `GET /api/v1/screener/status`) batches daily price downloads via `yf.download`, reuses the 24h `data_service` fundamentals cache with bounded concurrency (cap = 5) and retries, and isolates failures per ticker with recorded reasons.
@@ -167,7 +168,33 @@ flowchart TD
 - **Transparent Presets & Natural-Language Screening**:
   - Five built-in presets (*Oversold quality*, *Breakout candidates*, *Undervalued + bullish trend*, *High dividend*, *Low debt compounders*) display their exact filters transparently in the builder.
   - Natural-language screening (`POST /api/v1/screener/parse-nl`) converts text queries via Gemini into validated filter JSON only (never stock picks) and populates the editable builder; when `GEMINI_API_KEY` is unset, it uses a deterministic keyword/numeric fallback and clearly labels that fallback mode was used.
-- **Interactive UI (`/screener`)**: Lazy-loaded page with universe picker, snapshot-as-of banner, refresh progress indicator, preset buttons, filter builder, sortable paginated table linking to each stock page, CSV export, and mandatory educational disclaimer.
+- **Interactive UI (`/screener`)**: Lazy-loaded page with universe picker, snapshot-as-of banner, refresh progress indicator, preset buttons, filter builder, sortable paginated table linking to each stock page, CSV export, earnings-quality warning icons on P/E & ROE, and mandatory educational disclaimer.
+
+### 12. Market Alerts & Notifications (Phase 4)
+- **9 Supported Alert Types (Single-User, SQLite-Backed)**:
+  - Price above / below threshold
+  - Signal Score crosses threshold (up or down)
+  - RSI(14) crosses overbought / oversold level
+  - Golden Cross / Death Cross (SMA 50 vs SMA 200)
+  - Price crosses above / below SMA 50 or SMA 200
+  - 52-week high / low touch (configurable % tolerance)
+  - Upcoming earnings or ex-dividend date within *N* days (explicitly reports `"Not available from current data source"` when yfinance lacks calendar dates instead of silently never firing)
+- **Crossing Semantics, Cooldowns & One-Shot Mode**: Crossing alerts store prior state per alert and fire only on the crossing (no repeated spam while staying on the same side). Repeating alerts enforce configurable cooldown minutes; one-shot alerts automatically transition to `triggered`.
+- **In-Process Market-Hours Scheduler**: Checks active alerts on a configurable interval (`ALERTS_CHECK_INTERVAL_MINUTES=15`, disableable via `ALERTS_SCHEDULER_ENABLED=false`), groups active alerts by ticker so each symbol is fetched once per cycle using the existing cache, isolates per-ticker failures, and runs only during market hours (NSE `09:15–15:30 IST`, US `09:30–16:00 ET`) plus one final check after close. `POST /api/v1/alerts/check-now` triggers an immediate check for testing.
+- **Delivery Channels**:
+  - **In-App (Primary, Zero Setup)**: Always saved to `alert_events`, surfaced via the Navbar bell unread-count badge and `/alerts` event history.
+  - **Optional Telegram Bot**: Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env` (see setup steps below). Skipped gracefully when unconfigured; delivery errors never block saving the in-app event.
+  - **Optional Email (SMTP)**: Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, and `ALERT_EMAIL_TO` in `.env`.
+- **Important Hosting & Delay Caveats**:
+  - Alerts are checked **only while the backend server is running** and during market hours (+1 post-close check), and notifications can be delayed by up to the configured check interval.
+  - **Free hosting tiers (e.g., Render Free) sleep when idle and will miss scheduled alert checks** unless the service is kept awake or hosted on an always-on tier.
+
+#### Optional Telegram Bot Setup
+1. Open Telegram and start a chat with **[@BotFather](https://t.me/BotFather)**.
+2. Send `/newbot`, choose a name and username, and copy the **HTTP API token** → set `TELEGRAM_BOT_TOKEN` in `.env`.
+3. Send any message (e.g., `hi`) to your newly created bot in Telegram.
+4. Visit `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates` in your browser and find `"chat": {"id": 123456789}` → set `TELEGRAM_CHAT_ID=123456789` in `.env`.
+5. Restart the backend. On `/alerts`, the Delivery Channels box will switch from `Telegram not configured` to `Configured`.
 
 ---
 
@@ -275,8 +302,8 @@ The repository includes a ready-to-use [`render.yaml`](render.yaml) blueprint:
 
 ## 🧪 Testing Suite
 
-### Backend Unit & Integration Tests (97 Tests)
-Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, and Phase 3 screener validation/filtering/NL parsing/snapshot error isolation:
+### Backend Unit & Integration Tests (115 Tests)
+Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring & earnings-quality flags, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, Phase 3 screener, and Phase 4 alerts (evaluator, crossing/cooldown/one-shot, market-hours gating, delivery & CRUD):
 
 ```bash
 # Windows
@@ -286,8 +313,8 @@ Run the complete backend test suite covering mathematical indicator accuracy, fu
 pytest backend/tests -v
 ```
 
-### Frontend Unit & Component Tests (43 Tests — Vitest + RTL)
-Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener validation & CSV export, disclaimers, and interactive widgets:
+### Frontend Unit & Component Tests (47 Tests — Vitest + RTL)
+Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener validation & CSV export, Phase 4 alerts validation/formatting, disclaimers, and interactive widgets:
 
 ```bash
 cd frontend
@@ -330,6 +357,15 @@ All endpoints are versioned under `/api/v1`:
 | `GET` | `/screener/status?universe=` | Live refresh progress, duration, and per-ticker failure reasons |
 | `POST` | `/screener/parse-nl` | Convert natural-language query into validated filter JSON (Gemini or fallback) |
 | `POST` | `/screener` | Filter, sort, and paginate cached SQLite snapshot (zero live network calls) |
+| `GET` | `/alerts` | List configured alerts (optional `?status=active\|paused\|triggered`) |
+| `POST` | `/alerts` | Create a validated alert (ticker, type, params, cooldown, one-shot) |
+| `PATCH` | `/alerts/{id}` | Pause, resume, or update an alert |
+| `DELETE` | `/alerts/{id}` | Delete an alert |
+| `GET` | `/alerts/events` | Paginated triggered events (`?unread_only=true` supported) |
+| `POST` | `/alerts/events/{id}/read` | Mark a single alert event as read |
+| `POST` | `/alerts/events/read-all` | Mark all unread alert events as read |
+| `GET` | `/alerts/status` | Scheduler status, last/next cycle, active/unread counts, channel config |
+| `POST` | `/alerts/check-now` | Trigger an immediate alert evaluation cycle for testing |
 | `POST` | `/backtest` | Signal Score strategy simulation vs Buy & Hold |
 | `GET` | `/watchlist` | Retrieve all saved watchlist assets with live prices and scores |
 | `POST` | `/watchlist` | Add a stock symbol to the watchlist |

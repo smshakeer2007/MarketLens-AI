@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Search, TrendingUp, Sun, Moon } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Search, TrendingUp, Sun, Moon, Bell } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { searchStocks } from '../api/client';
+import { getAlertEvents } from '../api/alerts';
 import type { StockSearchItem } from '../types';
 
 const POPULAR_CHIPS = [
@@ -23,6 +25,14 @@ export const Navbar: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
+
+  const { data: unreadData } = useQuery({
+    queryKey: ['navbarUnreadAlerts'],
+    queryFn: () => getAlertEvents(true, 1, 1),
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  const unreadAlertsCount = unreadData?.unread_count ?? 0;
 
   useEffect(() => {
     const timer = setTimeout(async () => {
@@ -238,7 +248,32 @@ export const Navbar: React.FC = () => {
               >
                 Screener
               </button>
+              <button
+                onClick={() => navigate('/alerts')}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                  location.pathname === '/alerts'
+                    ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Alerts
+              </button>
             </nav>
+
+            {/* Alerts Bell with Unread Badge */}
+            <button
+              onClick={() => navigate('/alerts')}
+              className="relative p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 transition"
+              aria-label="Alerts notifications"
+              title={unreadAlertsCount > 0 ? `${unreadAlertsCount} unread alert(s)` : 'Market Alerts'}
+            >
+              <Bell className="w-4 h-4" />
+              {unreadAlertsCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
+                  {unreadAlertsCount > 99 ? '99+' : unreadAlertsCount}
+                </span>
+              )}
+            </button>
 
             {/* Dark / Light Toggle */}
             <button

@@ -205,6 +205,8 @@ class ScreenerStockRow(BaseModel):
     revenue_growth: Optional[float] = None
     profit_growth: Optional[float] = None
     fundamental_score: Optional[float] = None
+    earnings_quality_warning: bool = False
+    earnings_quality_note: Optional[str] = None
 
     updated_at: str
 
@@ -213,6 +215,8 @@ class ScreenerQueryResponse(BaseModel):
     universe: str
     universe_name: str
     universe_size: int
+    as_of: Optional[str] = None
+    constituent_note: Optional[str] = None
     snapshot_updated_at: Optional[str] = None
     snapshot_stale: bool = False
     refresh_in_progress: bool = False
@@ -241,6 +245,8 @@ class ScreenerUniverseInfo(BaseModel):
     market: str
     description: str
     count: int
+    as_of: Optional[str] = None
+    constituent_note: Optional[str] = None
     verified_at: str
     snapshot_count: int = 0
     snapshot_updated_at: Optional[str] = None

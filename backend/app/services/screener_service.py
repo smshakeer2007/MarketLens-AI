@@ -522,6 +522,12 @@ def _compute_fundamental_fields_from_raw(
     except Exception as exc:
         logger.warning("Screener fundamental_score failed for %s: %s", ticker, exc)
 
+    eq_flag = FundamentalService.assess_earnings_quality(
+        info=info,
+        financials=financials,
+        quarterly_financials=raw.get("quarterly_financials") or {},
+    )
+
     return {
         "company_name": company_name,
         "sector": sector,
@@ -537,6 +543,8 @@ def _compute_fundamental_fields_from_raw(
         "revenue_growth": revenue_growth,
         "profit_growth": profit_growth,
         "fundamental_score": fundamental_score,
+        "earnings_quality_warning": eq_flag.has_warning,
+        "earnings_quality_note": eq_flag.message or None,
     }
 
 
@@ -619,6 +627,8 @@ class ScreenerService:
                     market=spec.get("market", "US"),
                     description=spec.get("description", ""),
                     count=int(spec.get("count", len(spec.get("tickers", [])))),
+                    as_of=spec.get("as_of"),
+                    constituent_note=spec.get("constituent_note"),
                     verified_at=spec.get("verified_at", ""),
                     snapshot_count=int(snap_count or 0),
                     snapshot_updated_at=max_updated.strftime("%Y-%m-%dT%H:%M:%SZ") if max_updated else None,
@@ -984,6 +994,8 @@ class ScreenerService:
                 "revenue_growth": r.revenue_growth,
                 "profit_growth": r.profit_growth,
                 "fundamental_score": r.fundamental_score,
+                "earnings_quality_warning": bool(getattr(r, "earnings_quality_warning", False)),
+                "earnings_quality_note": getattr(r, "earnings_quality_note", None),
                 "updated_at": r.updated_at.strftime("%Y-%m-%dT%H:%M:%SZ") if r.updated_at else "",
             }
             for r in orm_rows
@@ -998,6 +1010,8 @@ class ScreenerService:
             universe=req.universe,
             universe_name=spec.get("name", req.universe),
             universe_size=int(spec.get("count", len(spec.get("tickers", [])))),
+            as_of=spec.get("as_of"),
+            constituent_note=spec.get("constituent_note"),
             snapshot_updated_at=max_updated.strftime("%Y-%m-%dT%H:%M:%SZ") if max_updated else None,
             snapshot_stale=is_stale,
             refresh_in_progress=self.is_refresh_running(req.universe),

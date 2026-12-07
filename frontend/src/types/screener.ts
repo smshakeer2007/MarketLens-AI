@@ -63,6 +63,8 @@ export interface ScreenerStockRow {
   revenue_growth: number | null;
   profit_growth: number | null;
   fundamental_score: number | null;
+  earnings_quality_warning?: boolean;
+  earnings_quality_note?: string | null;
 
   updated_at: string;
 }
@@ -71,6 +73,8 @@ export interface ScreenerQueryResponse {
   universe: string;
   universe_name: string;
   universe_size: number;
+  as_of?: string | null;
+  constituent_note?: string | null;
   snapshot_updated_at: string | null;
   snapshot_stale: boolean;
   refresh_in_progress: boolean;
@@ -99,6 +103,8 @@ export interface ScreenerUniverseInfo {
   market: string;
   description: string;
   count: number;
+  as_of?: string | null;
+  constituent_note?: string | null;
   verified_at: string;
   snapshot_count: number;
   snapshot_updated_at: string | null;

@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from backend.app.core.config import settings
 from backend.app.db.database import init_db
 from backend.app.api.v1.router import api_router
+from backend.app.services.alert_service import alert_service
 
 # Configure logging
 logging.basicConfig(
@@ -19,8 +20,10 @@ logger = logging.getLogger("marketlens")
 async def lifespan(app: FastAPI):
     logger.info("Initializing MarketLens AI database tables...")
     await init_db()
+    alert_service.start_scheduler()
     logger.info("MarketLens AI backend initialized successfully.")
     yield
+    await alert_service.stop_scheduler()
     logger.info("MarketLens AI backend shutting down.")
 
 app = FastAPI(

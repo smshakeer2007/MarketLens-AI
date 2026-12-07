@@ -318,6 +318,9 @@ export const ScreenerPage: React.FC = () => {
 
   const isRefreshing = statusData?.status === 'running';
   const snapshotAsOf = screenData?.snapshot_updated_at ?? statusData?.snapshot_updated_at ?? null;
+  const activeUniverseMeta = universes.find((u) => u.id === universe);
+  const universeAsOf = screenData?.as_of ?? activeUniverseMeta?.as_of ?? null;
+  const universeConstituentNote = screenData?.constituent_note ?? activeUniverseMeta?.constituent_note ?? null;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
@@ -331,6 +334,15 @@ export const ScreenerPage: React.FC = () => {
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Filter verified Indian &amp; US equity universes against a cached technical + fundamental snapshot.
           </p>
+          {universeAsOf && (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1" title={universeConstituentNote ?? undefined}>
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                {activeUniverseMeta?.name ?? screenData?.universe_name ?? universe}
+              </span>{' '}
+              &bull; Constituents as of <span className="font-mono">{universeAsOf}</span>
+              {universeConstituentNote ? ` (${universeConstituentNote})` : ''}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -837,13 +849,33 @@ export const ScreenerPage: React.FC = () => {
                       {fmtNum(row.volume_spike_ratio, 'x', 2)}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
-                      {fmtNum(row.pe_ratio, 'x', 2)}
+                      <span className="inline-flex items-center justify-end gap-1">
+                        {fmtNum(row.pe_ratio, 'x', 2)}
+                        {row.earnings_quality_warning && (
+                          <span
+                            title={row.earnings_quality_note || 'Earnings include large non-operating gains, so P/E and ROE may overstate profitability.'}
+                            aria-label="Earnings quality notice"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-500 inline" />
+                          </span>
+                        )}
+                      </span>
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
                       {fmtNum(row.pb_ratio, 'x', 2)}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
-                      {fmtNum(row.roe, '%', 1)}
+                      <span className="inline-flex items-center justify-end gap-1">
+                        {fmtNum(row.roe, '%', 1)}
+                        {row.earnings_quality_warning && (
+                          <span
+                            title={row.earnings_quality_note || 'Earnings include large non-operating gains, so P/E and ROE may overstate profitability.'}
+                            aria-label="Earnings quality notice"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-500 inline" />
+                          </span>
+                        )}
+                      </span>
                     </td>
                     <td
                       className="px-3 py-2.5 text-right font-mono whitespace-nowrap text-slate-600 dark:text-slate-300"

@@ -83,6 +83,8 @@ class ScreenerSnapshot(Base):
     revenue_growth = Column(Float, nullable=True)
     profit_growth = Column(Float, nullable=True)
     fundamental_score = Column(Float, nullable=True)
+    earnings_quality_warning = Column(Boolean, nullable=False, default=False)
+    earnings_quality_note = Column(String(512), nullable=True)
 
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
 
@@ -101,5 +103,37 @@ class ScreenerRefreshRun(Base):
     failed_tickers = Column(Integer, nullable=False, default=0)
     failures = Column(JSON, nullable=False, default=list)
     duration_seconds = Column(Float, nullable=True)
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticker = Column(String(32), index=True, nullable=False)
+    alert_type = Column(String(64), nullable=False)
+    params = Column(JSON, nullable=False, default=dict)
+    status = Column(String(24), index=True, nullable=False, default="active")  # active | paused | triggered
+    cooldown_minutes = Column(Integer, nullable=False, default=60)
+    one_shot = Column(Boolean, nullable=False, default=True)
+    last_state = Column(JSON, nullable=True)  # stores previous observed value / condition for crossing logic
+    note = Column(String(512), nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+    last_checked_at = Column(DateTime, nullable=True)
+    last_triggered_at = Column(DateTime, nullable=True)
+
+
+class AlertEvent(Base):
+    __tablename__ = "alert_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    alert_id = Column(Integer, index=True, nullable=False)
+    ticker = Column(String(32), index=True, nullable=False)
+    alert_type = Column(String(64), nullable=False)
+    triggered_at = Column(DateTime, default=datetime.datetime.utcnow, index=True, nullable=False)
+    message = Column(Text, nullable=False)
+    trigger_values = Column(JSON, nullable=False, default=dict)
+    read = Column(Boolean, index=True, nullable=False, default=False)
+    delivery_status = Column(JSON, nullable=False, default=dict)
+
 
 

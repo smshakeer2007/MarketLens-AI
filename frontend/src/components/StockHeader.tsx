@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { TrendingUp, TrendingDown, FileDown, RefreshCw } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { TrendingUp, TrendingDown, FileDown, RefreshCw, BellPlus } from 'lucide-react';
 import type { TickerInfo } from '../types';
 import { apiClient } from '../api/client';
 import { useLiveTicker } from '../hooks/useLiveTicker';
@@ -13,6 +14,7 @@ interface StockHeaderProps {
 }
 
 export const StockHeader: React.FC<StockHeaderProps> = ({ info, isFetching, onRefresh }) => {
+  const navigate = useNavigate();
   const [isExporting, setIsExporting] = useState(false);
 
   // Connect 1-second WebSocket real-time tick streamer
@@ -101,6 +103,20 @@ export const StockHeader: React.FC<StockHeaderProps> = ({ info, isFetching, onRe
             >
               <FileDown className="w-3.5 h-3.5 text-rose-500" />
               <span>{isExporting ? 'Generating...' : 'Export PDF'}</span>
+            </button>
+            <button
+              onClick={() =>
+                navigate(
+                  `/alerts?ticker=${encodeURIComponent(info.ticker)}${
+                    current > 0 ? `&price=${current.toFixed(2)}` : ''
+                  }`
+                )
+              }
+              className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-xs font-semibold transition border border-blue-200 dark:border-blue-800"
+              title="Create an alert prefilled with this ticker and price"
+            >
+              <BellPlus className="w-3.5 h-3.5" />
+              <span>Create Alert</span>
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-3 mt-1 text-xs">

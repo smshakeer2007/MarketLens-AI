@@ -111,6 +111,7 @@ export const FundamentalsTab: React.FC<FundamentalsTabProps> = ({ ticker }) => {
     annual_trends,
     quarterly_trends,
     is_financial_sector,
+    earnings_quality,
     last_refreshed,
   } = fundamentals;
 
@@ -597,7 +598,16 @@ export const FundamentalsTab: React.FC<FundamentalsTabProps> = ({ ticker }) => {
                 </div>
               </div>
 
-              <div className="mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-800/60 text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-800/60 text-[11px] text-slate-500 dark:text-slate-400 space-y-1.5">
+                {earnings_quality?.has_warning && (r.key === 'trailing_pe' || r.key === 'roe') && (
+                  <div
+                    className="flex items-start gap-1.5 p-1.5 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-[10px] leading-snug"
+                    title={earnings_quality.message}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <span>{earnings_quality.message}</span>
+                  </div>
+                )}
                 <span className="truncate block" title={r.description}>
                   {r.benchmark ? `Benchmark: ${r.benchmark}` : r.description}
                 </span>

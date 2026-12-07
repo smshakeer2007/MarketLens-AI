@@ -98,5 +98,7 @@
     "PANW",
     "CRWD",
     "ETN"
-  ]
+  ],
+  "as_of": "2026-12-07",
+  "constituent_note": "Static constituent list as of 2026-12-07; index constituents change periodically and require manual refresh."
 }

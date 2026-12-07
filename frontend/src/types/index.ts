@@ -480,6 +480,15 @@ export interface CombinedVerdict {
   disclaimer: string;
 }
 
+export interface EarningsQualityFlag {
+  has_warning: boolean;
+  message: string;
+  net_margin_pct?: number | null;
+  operating_margin_pct?: number | null;
+  margin_gap_pct?: number | null;
+  non_operating_share_pct?: number | null;
+}
+
 export interface StockFundamentalsResponse {
   ticker: string;
   company_name: string;
@@ -496,6 +505,7 @@ export interface StockFundamentalsResponse {
   altman_z_score: AltmanZScoreResult;
   fundamental_score: FundamentalScoreResult;
   combined_verdict: CombinedVerdict;
+  earnings_quality?: EarningsQualityFlag;
   last_refreshed: string;
   disclaimer: string;
 }

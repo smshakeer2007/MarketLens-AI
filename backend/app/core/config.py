@@ -27,6 +27,18 @@ class Settings(BaseSettings):
     # Screener snapshot settings
     SCREENER_MAX_AGE_HOURS: int = int(os.getenv("SCREENER_MAX_AGE_HOURS", "24"))
     SCREENER_CROSS_LOOKBACK_DAYS: int = int(os.getenv("SCREENER_CROSS_LOOKBACK_DAYS", "20"))
+
+    # Alerts Scheduler & Delivery Channels (all optional except in-app)
+    ALERTS_SCHEDULER_ENABLED: bool = os.getenv("ALERTS_SCHEDULER_ENABLED", "true").lower() in ("1", "true", "yes")
+    ALERTS_CHECK_INTERVAL_MINUTES: int = int(os.getenv("ALERTS_CHECK_INTERVAL_MINUTES", "15"))
+    TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "")
+    SMTP_HOST: str = os.getenv("SMTP_HOST", "")
+    SMTP_PORT: int = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USER: str = os.getenv("SMTP_USER", "")
+    SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD", "")
+    SMTP_FROM: str = os.getenv("SMTP_FROM", "")
+    ALERT_EMAIL_TO: str = os.getenv("ALERT_EMAIL_TO", "")
     
     # AI / LLM configuration
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
