@@ -159,3 +159,77 @@ def test_combined_verdict_purely_descriptive_taxonomy(fund_service):
         assert "buy" not in v.quadrant_label.lower()
         assert "sell" not in v.quadrant_label.lower()
         assert "NOT FINANCIAL ADVICE" in v.disclaimer
+
+
+def test_extract_metric_exact_match_before_substring():
+    """Regression: Operating Income must not match 'Other Non Operating Income Expenses'."""
+    stmt = {
+        "Other Non Operating Income Expenses": {"2026-03-31": 59_000_000.0},
+        "Operating Income": {"2026-03-31": 1_772_900_000.0},
+        "Other Current Liabilities": {"2026-03-31": 168_800_000.0},
+        "Current Liabilities": {"2026-03-31": 3_556_700_000.0},
+    }
+    ebit = FundamentalService._extract_metric_from_statement(stmt, ["Operating Income", "EBIT"])
+    cl = FundamentalService._extract_metric_from_statement(stmt, ["Current Liabilities", "Total Current Liabilities"])
+    assert ebit["2026-03-31"] == 1_772_900_000.0
+    assert cl["2026-03-31"] == 3_556_700_000.0
+
+
+def test_dividend_yield_not_inflated_100x():
+    """Regression: yfinance dividendYield (1.66 = 1.66%) must not become 166%,
+    and dual-listed INR/USD ADR mismatch in trailingAnnualDividendYield must not override dividendRate/price."""
+    info_nrb = {"dividendYield": 1.66, "trailingAnnualDividendYield": 0.01662}
+    info_aapl = {"dividendYield": 0.31, "trailingAnnualDividendYield": 0.00306}
+    info_infy_adr_quirk = {
+        "currentPrice": 1212.5,
+        "dividendRate": 52.0,
+        "dividendYield": 4.44,
+        "trailingAnnualDividendYield": 0.00045,  # USD dividend / INR price Yahoo bug
+    }
+    info_dy_only = {"dividendYield": 2.45}
+    info_none = {}
+    assert FundamentalService.extract_dividend_yield_pct(info_nrb) == pytest.approx(1.66, 0.01)
+    assert FundamentalService.extract_dividend_yield_pct(info_aapl) == pytest.approx(0.31, 0.01)
+    assert FundamentalService.extract_dividend_yield_pct(info_infy_adr_quirk) == pytest.approx(4.29, 0.01)
+    assert FundamentalService.extract_dividend_yield_pct(info_dy_only) == pytest.approx(2.45, 0.01)
+    assert FundamentalService.extract_dividend_yield_pct(info_none) is None
+
+
+def test_interest_coverage_missing_not_fabricated_99x():
+    """Regression: Missing Interest Expense (None) must return N/A, not fabricate 99x."""
+    import asyncio
+    from unittest.mock import patch, AsyncMock
+
+    fake_raw = {
+        "info": {
+            "sector": "Technology",
+            "industry": "Consumer Electronics",
+            "currentPrice": 345.0,
+            "trailingPE": 38.5,
+            "dividendYield": 0.31,
+            "trailingAnnualDividendYield": 0.0031,
+        },
+        "financials": {
+            "Operating Income": {"2026-09-30": 158_063_000_000.0},
+            "Interest Expense": {"2026-09-30": None},
+        },
+        "balance_sheet": {
+            "Total Assets": {"2026-09-30": 404_548_000_000.0},
+            "Current Liabilities": {"2026-09-30": 169_915_000_000.0},
+            "Total Debt": {"2026-09-30": 80_111_000_000.0},
+        },
+        "cashflow": {},
+        "quarterly_financials": {},
+        "quarterly_balance_sheet": {},
+        "quarterly_cashflow": {},
+    }
+    svc = FundamentalService()
+    with patch("backend.app.services.fundamental_service.data_service.get_financial_statements", new=AsyncMock(return_value=fake_raw)), \
+         patch("backend.app.services.fundamental_service.data_service.get_history_df", new=AsyncMock(return_value=None)):
+        res = asyncio.run(svc.get_fundamentals("AAPL"))
+    ic = next(r for r in res.ratios if r.key == "interest_coverage")
+    dy = next(r for r in res.ratios if r.key == "dividend_yield")
+    assert ic.value is None
+    assert ic.display_value == "N/A"
+    assert dy.value == pytest.approx(0.31, 0.01)
+

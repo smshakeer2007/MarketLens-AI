@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     # Cache settings
     CACHE_EXPIRATION_SECONDS: int = 300  # 5 minutes for live intraday data
     HISTORICAL_CACHE_EXPIRATION_SECONDS: int = 86400  # 24 hours for closed history
+
+    # Screener snapshot settings
+    SCREENER_MAX_AGE_HOURS: int = int(os.getenv("SCREENER_MAX_AGE_HOURS", "24"))
+    SCREENER_CROSS_LOOKBACK_DAYS: int = int(os.getenv("SCREENER_CROSS_LOOKBACK_DAYS", "20"))
     
     # AI / LLM configuration
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")

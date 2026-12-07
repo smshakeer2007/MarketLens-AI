@@ -53,6 +53,53 @@ class FundamentalService:
         return any(k in s for k in cls.FINANCIAL_SECTOR_KEYWORDS) or any(k in ind for k in cls.FINANCIAL_SECTOR_KEYWORDS)
 
     @staticmethod
+    def extract_dividend_yield_pct(info: Dict[str, Any]) -> Optional[float]:
+        """
+        Extracts dividend yield as a percentage (e.g. 1.66 for 1.66%).
+
+        Newer yfinance returns ``dividendYield`` already in percentage points
+        (e.g. 1.66 for 1.66%, 0.31 for 0.31%), whereas ``trailingAnnualDividendYield``
+        is always a decimal ratio (e.g. 0.0166). We prefer ``trailingAnnualDividendYield``
+        or ``dividendRate / price``, and fall back to ``dividendYield`` without double-scaling.
+        """
+        if not info:
+            return None
+
+        # 1. Prefer native-currency dividendRate / price (avoids Yahoo's ADR USD/INR
+        # mismatch in trailingAnnualDividendYield on dual-listed stocks like INFY.NS).
+        div_rate = info.get("dividendRate")
+        price = info.get("currentPrice") or info.get("regularMarketPrice") or info.get("previousClose")
+        if div_rate is not None and price is not None:
+            try:
+                dr, pr = float(div_rate), float(price)
+                if math.isfinite(dr) and math.isfinite(pr) and pr > 0 and dr >= 0:
+                    return round((dr / pr) * 100.0, 2)
+            except (TypeError, ValueError):
+                pass
+
+        # 2. Next prefer dividendYield (already percentage in yfinance >=0.2.50)
+        dy = info.get("dividendYield")
+        if dy is not None:
+            try:
+                v = float(dy)
+                if math.isfinite(v) and v >= 0:
+                    return round(v, 2)
+            except (TypeError, ValueError):
+                pass
+
+        # 3. Fallback to trailingAnnualDividendYield (decimal ratio)
+        trailing_dy = info.get("trailingAnnualDividendYield")
+        if trailing_dy is not None:
+            try:
+                v = float(trailing_dy)
+                if math.isfinite(v) and v >= 0:
+                    return round(v * 100.0, 2)
+            except (TypeError, ValueError):
+                pass
+
+        return None
+
+    @staticmethod
     def _extract_metric_from_statement(stmt_dict: Dict[str, Dict[str, Any]], possible_names: List[str]) -> Dict[str, Optional[float]]:
         """
         Finds row in financial statement dictionary matching any of the possible names
@@ -874,19 +921,34 @@ class FundamentalService:
             is_applicable=True
         )
 
-        ev_ebitda = info.get("enterpriseToEbitda")
-        ratios["ev_to_ebitda"] = RatioItem(
-            key="ev_to_ebitda",
-            name="EV / EBITDA",
-            category="valuation",
-            value=round(float(ev_ebitda), 2) if ev_ebitda else None,
-            display_value=f"{ev_ebitda:.2f}x" if ev_ebitda else "N/A",
-            unit="x",
-            description="Enterprise Value over Operating Profit (EBITDA), capital structure-neutral.",
-            benchmark="< 15x",
-            status="good" if (ev_ebitda and ev_ebitda < 15) else ("neutral" if ev_ebitda else "poor"),
-            is_applicable=True
-        )
+        if is_financial:
+            ratios["ev_to_ebitda"] = RatioItem(
+                key="ev_to_ebitda",
+                name="EV / EBITDA",
+                category="valuation",
+                value=None,
+                display_value="Not applicable (financial sector)",
+                unit="x",
+                description="EV/EBITDA is not applicable to banking, NBFC, and insurance companies.",
+                benchmark="< 15x",
+                status="not_applicable",
+                status_message="Not applicable (financial sector)",
+                is_applicable=False
+            )
+        else:
+            ev_ebitda = info.get("enterpriseToEbitda")
+            ratios["ev_to_ebitda"] = RatioItem(
+                key="ev_to_ebitda",
+                name="EV / EBITDA",
+                category="valuation",
+                value=round(float(ev_ebitda), 2) if ev_ebitda else None,
+                display_value=f"{ev_ebitda:.2f}x" if ev_ebitda else "N/A",
+                unit="x",
+                description="Enterprise Value over Operating Profit (EBITDA), capital structure-neutral.",
+                benchmark="< 15x",
+                status="good" if (ev_ebitda and ev_ebitda < 15) else ("neutral" if ev_ebitda else "poor"),
+                is_applicable=True
+            )
 
         # Returns & Profitability
         roe_val = info.get("returnOnEquity")
@@ -1030,6 +1092,7 @@ class FundamentalService:
             )
 
             # Interest coverage = Operating Income / Interest Expense
+            # Never fabricate coverage when Interest Expense is missing (None).
             ebit_map = self._extract_metric_from_statement(financials, ["Operating Income", "EBIT"])
             int_map = self._extract_metric_from_statement(financials, ["Interest Expense", "Interest Expense Non Operating"])
             dates = sorted([d for d, v in ebit_map.items() if v is not None], reverse=True)
@@ -1037,11 +1100,11 @@ class FundamentalService:
             if dates:
                 d0 = dates[0]
                 ebit = ebit_map.get(d0)
-                int_exp = abs(int_map.get(d0, 0.0) or 0.0)
-                if ebit is not None and int_exp > 0:
-                    ic_val = round(ebit / int_exp, 2)
-                elif ebit is not None and ebit > 0 and int_exp == 0:
-                    ic_val = 99.0  # Zero interest debt free
+                raw_int = int_map.get(d0)
+                if ebit is not None and raw_int is not None:
+                    int_exp = abs(float(raw_int))
+                    if int_exp > 0:
+                        ic_val = round(ebit / int_exp, 2)
             ratios["interest_coverage"] = RatioItem(
                 key="interest_coverage",
                 name="Interest Coverage Ratio",
@@ -1051,7 +1114,7 @@ class FundamentalService:
                 unit="x",
                 description="Ability to service annual borrowing interest payments from operating income.",
                 benchmark="> 3.0x",
-                status="good" if (ic_val and ic_val >= 3.0) else ("neutral" if (ic_val and ic_val >= 1.5) else "poor"),
+                status="good" if (ic_val is not None and ic_val >= 3.0) else ("neutral" if (ic_val is not None and ic_val >= 1.5) else ("poor" if ic_val is not None else "neutral")),
                 is_applicable=True
             )
 
@@ -1070,18 +1133,19 @@ class FundamentalService:
             )
 
         # Per Share & Dividends
-        div_yield = info.get("dividendYield")
-        div_pct = round(float(div_yield) * 100.0, 2) if div_yield else 0.0
+        # Newer yfinance returns `dividendYield` already in percentage (e.g. 1.66 for 1.66%),
+        # whereas `trailingAnnualDividendYield` is always a decimal (e.g. 0.0166).
+        div_pct = self.extract_dividend_yield_pct(info)
         ratios["dividend_yield"] = RatioItem(
             key="dividend_yield",
             name="Dividend Yield",
             category="efficiency",
             value=div_pct,
-            display_value=f"{div_pct:.2f}%",
+            display_value=f"{div_pct:.2f}%" if div_pct is not None else "N/A",
             unit="%",
             description="Annual dividend payout as a percentage of current share price.",
             benchmark="> 1.5%",
-            status="good" if div_pct >= 1.5 else "neutral",
+            status="good" if (div_pct is not None and div_pct >= 1.5) else "neutral",
             is_applicable=True
         )
 
@@ -1108,7 +1172,8 @@ class FundamentalService:
         cfo_a = self._extract_metric_from_statement(cashflow, ["Operating Cash Flow", "Total Cash From Operating Activities"])
         fcf_a = self._extract_metric_from_statement(cashflow, ["Free Cash Flow"])
 
-        annual_dates = sorted(list(set.union(*[set(m.keys()) for m in [rev_a, ni_a, opinc_a] if m])), reverse=True)[:5]
+        annual_sets = [set(m.keys()) for m in [rev_a, ni_a, opinc_a] if m]
+        annual_dates = sorted(list(set().union(*annual_sets)), reverse=True)[:5] if annual_sets else []
         for p in annual_dates:
             r = rev_a.get(p)
             op = opinc_a.get(p)
@@ -1133,7 +1198,8 @@ class FundamentalService:
         ni_q = self._extract_metric_from_statement(quarterly_financials, ["Net Income", "Net Income Common Stockholders"])
         eps_q = self._extract_metric_from_statement(quarterly_financials, ["Diluted EPS", "Basic EPS"])
 
-        quarterly_dates = sorted(list(set.union(*[set(m.keys()) for m in [rev_q, ni_q] if m])), reverse=True)[:5]
+        quarterly_sets = [set(m.keys()) for m in [rev_q, ni_q] if m]
+        quarterly_dates = sorted(list(set().union(*quarterly_sets)), reverse=True)[:5] if quarterly_sets else []
         for i, q in enumerate(quarterly_dates):
             r = rev_q.get(q)
             ni = ni_q.get(q)

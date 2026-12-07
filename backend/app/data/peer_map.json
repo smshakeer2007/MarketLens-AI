@@ -1,6 +1,6 @@
 {
-  "_comment": "Curated peer map keyed by 'sector::industry'. Entries are real tickers verifiable on yfinance.",
-  "_version": "2026-11",
+  "_comment": "Curated peer map keyed by 'sector::industry'. Every ticker verified against yfinance.",
+  "_version": "2026-12",
 
   "Technology::Semiconductors": {
     "label": "Semiconductors",
@@ -12,37 +12,37 @@
   },
   "Technology::Software—Infrastructure": {
     "label": "Software (Infrastructure)",
-    "peers": ["MSFT", "ORCL", "VMW", "PANW", "CRWD", "ZS", "FTNT", "OKTA", "DDOG"]
+    "peers": ["MSFT", "ORCL", "PANW", "CRWD", "ZS", "FTNT", "OKTA", "DDOG", "SNOW"]
   },
   "Technology::Consumer Electronics": {
-    "label": "Consumer Electronics",
-    "peers": ["AAPL", "SONY", "SSNLF", "HPQ", "DELL", "LOGI"]
+    "label": "Mega-Cap US Technology",
+    "peers": ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA"]
   },
   "Technology::Information Technology Services": {
     "label": "IT Services (US)",
-    "peers": ["IBM", "ACN", "CTSH", "WIT", "INFY", "HCL.NS"]
+    "peers": ["IBM", "ACN", "CTSH", "WIT", "INFY", "EPAM"]
   },
 
   "Technology::Information Technology Services (India)": {
     "label": "IT Services (India)",
-    "peers": ["TCS.NS", "INFY.NS", "WIPRO.NS", "HCLTECH.NS", "TECHM.NS", "LTIM.NS", "MPHASIS.NS", "COFORGE.NS"]
+    "peers": ["TCS.NS", "INFY.NS", "WIPRO.NS", "HCLTECH.NS", "TECHM.NS", "MPHASIS.NS", "COFORGE.NS", "PERSISTENT.NS"]
   },
   "Technology::Software—Application (India)": {
-    "label": "Software India",
-    "peers": ["TCS.NS", "INFY.NS", "WIPRO.NS", "HCLTECH.NS", "LTIM.NS"]
+    "label": "Software (India)",
+    "peers": ["TCS.NS", "INFY.NS", "WIPRO.NS", "HCLTECH.NS", "PERSISTENT.NS", "KPITTECH.NS"]
   },
 
   "Financial Services::Banks—Regional": {
-    "label": "Banks Regional (India)",
+    "label": "Private & Regional Banks (India)",
     "peers": ["HDFCBANK.NS", "ICICIBANK.NS", "AXISBANK.NS", "KOTAKBANK.NS", "INDUSINDBK.NS", "FEDERALBNK.NS", "IDFCFIRSTB.NS", "BANDHANBNK.NS"]
   },
   "Financial Services::Banks—Diversified": {
-    "label": "Banks Diversified (India)",
+    "label": "PSU & Diversified Banks (India)",
     "peers": ["SBIN.NS", "BANKBARODA.NS", "CANBK.NS", "PNB.NS", "UNIONBANK.NS"]
   },
   "Financial Services::Insurance—Life": {
     "label": "Life Insurance (India)",
-    "peers": ["LICI.NS", "SBILIFE.NS", "HDFCLIFE.NS", "ICICIPRULI.NS", "MAXLIFE.NS"]
+    "peers": ["LICI.NS", "SBILIFE.NS", "HDFCLIFE.NS", "ICICIPRULI.NS", "MFSL.NS"]
   },
   "Financial Services::Asset Management": {
     "label": "AMC / Asset Management (India)",
@@ -60,23 +60,23 @@
   },
   "Consumer Cyclical::Auto Manufacturers": {
     "label": "Auto Manufacturers (India)",
-    "peers": ["MARUTI.NS", "TATAMOTORS.NS", "M&M.NS", "BAJAJ-AUTO.NS", "HEROMOTOCO.NS", "EICHERMOT.NS", "TVSMOTOR.NS"]
+    "peers": ["MARUTI.NS", "M&M.NS", "BAJAJ-AUTO.NS", "HEROMOTOCO.NS", "EICHERMOT.NS", "TVSMOTOR.NS", "ASHOKLEY.NS"]
   },
   "Consumer Cyclical::Auto Manufacturers (US)": {
     "label": "Auto Manufacturers (US)",
     "peers": ["TSLA", "GM", "F", "RIVN", "TM"]
   },
   "Consumer Cyclical::Specialty Retail": {
-    "label": "Specialty Retail",
+    "label": "Large-Cap Retail (US)",
     "peers": ["AMZN", "WMT", "TGT", "COST", "HD", "LOW"]
   },
   "Consumer Cyclical::Restaurants": {
-    "label": "Restaurants",
+    "label": "Restaurants (US)",
     "peers": ["MCD", "SBUX", "YUM", "QSR", "CMG", "DPZ"]
   },
 
   "Consumer Defensive::Beverages—Non-Alcoholic": {
-    "label": "Beverages Non-Alcoholic",
+    "label": "Beverages Non-Alcoholic (US)",
     "peers": ["KO", "PEP", "MNST", "CELH", "KDP"]
   },
   "Consumer Defensive::FMCG (India)": {
@@ -85,33 +85,37 @@
   },
 
   "Healthcare::Drug Manufacturers—General": {
-    "label": "Pharma (US)",
+    "label": "Large-Cap Pharma (US)",
     "peers": ["JNJ", "PFE", "MRK", "ABBV", "LLY", "BMY", "GILD", "AMGN", "BIIB"]
   },
   "Healthcare::Drug Manufacturers—Specialty & Generic": {
-    "label": "Pharma Generic",
-    "peers": ["TEVA", "MYL", "ENDP", "PBH"]
+    "label": "Specialty Pharma & Biotech (US)",
+    "peers": ["TEVA", "VTRS", "ZTS", "REGN", "VRTX"]
   },
   "Healthcare::Pharmaceuticals (India)": {
     "label": "Pharma (India)",
     "peers": ["SUNPHARMA.NS", "DRREDDY.NS", "CIPLA.NS", "DIVISLAB.NS", "LUPIN.NS", "AUROPHARMA.NS", "ALKEM.NS", "TORNTPHARM.NS"]
   },
   "Healthcare::Medical Devices": {
-    "label": "Medical Devices",
+    "label": "Medical Devices (US)",
     "peers": ["MDT", "ABT", "SYK", "BSX", "EW", "ISRG"]
   },
 
   "Energy::Oil & Gas Integrated": {
     "label": "Oil & Gas Integrated",
-    "peers": ["XOM", "CVX", "BP", "SHEL", "TTE", "ONGC.NS", "BPCL.NS", "IOC.NS"]
+    "peers": ["XOM", "CVX", "BP", "SHEL", "TTE", "COP", "EOG"]
+  },
+  "Energy::Oil & Gas Integrated (India)": {
+    "label": "Oil & Gas (India)",
+    "peers": ["RELIANCE.NS", "ONGC.NS", "BPCL.NS", "IOC.NS", "GAIL.NS", "HINDPETRO.NS"]
   },
   "Energy::Oil & Gas E&P": {
-    "label": "Oil & Gas E&P",
-    "peers": ["COP", "PXD", "EOG", "DVN", "FANG", "MRO"]
+    "label": "Oil & Gas E&P (US)",
+    "peers": ["COP", "EOG", "DVN", "FANG", "OXY", "SLB"]
   },
   "Energy::Utilities—Regulated Electric": {
-    "label": "Utilities Electric",
-    "peers": ["NEE", "DUK", "SO", "D", "EXC", "SRE"]
+    "label": "Utilities Electric (US)",
+    "peers": ["NEE", "DUK", "SO", "D", "EXC", "SRE", "AEP"]
   },
   "Energy::Power (India)": {
     "label": "Power (India)",
@@ -119,52 +123,72 @@
   },
 
   "Basic Materials::Steel": {
-    "label": "Steel (India)",
+    "label": "Steel & Metals (India)",
     "peers": ["TATASTEEL.NS", "JSWSTEEL.NS", "SAIL.NS", "HINDALCO.NS", "NMDC.NS", "MOIL.NS"]
   },
   "Basic Materials::Metals & Mining": {
-    "label": "Metals & Mining",
-    "peers": ["BHP", "RIO", "VALE", "FCX", "AA", "NEM", "VEDL.NS", "HINDALCO.NS"]
+    "label": "Metals & Mining (Global)",
+    "peers": ["BHP", "RIO", "VALE", "FCX", "AA", "NEM"]
   },
   "Basic Materials::Chemicals": {
-    "label": "Chemicals",
-    "peers": ["LIN", "APD", "DOW", "DD", "PX", "PIDILITIND.NS", "SRF.NS"]
+    "label": "Chemicals (US)",
+    "peers": ["LIN", "APD", "DOW", "DD", "ECL", "SHW"]
+  },
+  "Basic Materials::Chemicals (India)": {
+    "label": "Chemicals (India)",
+    "peers": ["PIDILITIND.NS", "SRF.NS", "DEEPAKNTR.NS", "PIIND.NS", "NAVINFLUOR.NS"]
   },
 
   "Real Estate::Real Estate—Diversified": {
-    "label": "Real Estate",
-    "peers": ["AMT", "PLD", "CCI", "EQIX", "PSA", "SPG", "DLF.NS", "GODREJPROP.NS", "OBEROIRLTY.NS", "PRESTIGE.NS"]
+    "label": "REITs (US)",
+    "peers": ["AMT", "PLD", "CCI", "EQIX", "PSA", "SPG", "O"]
+  },
+  "Real Estate::Real Estate—Diversified (India)": {
+    "label": "Real Estate (India)",
+    "peers": ["DLF.NS", "GODREJPROP.NS", "OBEROIRLTY.NS", "PRESTIGE.NS", "PHOENIXLTD.NS"]
   },
 
   "Industrials::Aerospace & Defense": {
-    "label": "Aerospace & Defense",
-    "peers": ["LMT", "RTX", "NOC", "GD", "BA", "HAL.NS", "BEL.NS"]
+    "label": "Aerospace & Defense (US)",
+    "peers": ["LMT", "RTX", "NOC", "GD", "BA", "GE"]
+  },
+  "Industrials::Aerospace & Defense (India)": {
+    "label": "Aerospace & Defense (India)",
+    "peers": ["HAL.NS", "BEL.NS", "BDL.NS", "MAZDOCK.NS", "SOLARINDS.NS"]
   },
   "Industrials::Electrical Equipment & Parts": {
-    "label": "Electrical Equipment",
-    "peers": ["ABB.NS", "SIEMENS.NS", "BHEL.NS", "CUMMINSIND.NS", "THERMAX.NS", "AMETEK"]
+    "label": "Electrical Equipment (India)",
+    "peers": ["ABB.NS", "SIEMENS.NS", "BHEL.NS", "CUMMINSIND.NS", "THERMAX.NS", "CGPOWER.NS"]
+  },
+  "Industrials::Electrical Equipment & Parts (US)": {
+    "label": "Electrical Equipment (US)",
+    "peers": ["ETN", "EMR", "ROK", "AME", "HON", "GEV"]
   },
   "Industrials::Engineering & Construction": {
-    "label": "Engineering & Construction",
-    "peers": ["LT.NS", "IRB.NS", "NCC.NS", "KEC.NS", "KPITTECH.NS"]
+    "label": "Engineering & Construction (India)",
+    "peers": ["LT.NS", "IRB.NS", "NCC.NS", "KEC.NS", "KNRCON.NS"]
   },
 
   "Communication Services::Telecom Services": {
-    "label": "Telecom",
-    "peers": ["BHARTIARTL.NS", "IDEA.NS", "T", "VZ", "TMUS"]
+    "label": "Telecom (US)",
+    "peers": ["T", "VZ", "TMUS", "CMCSA", "CHTR"]
+  },
+  "Communication Services::Telecom Services (India)": {
+    "label": "Telecom (India)",
+    "peers": ["BHARTIARTL.NS", "IDEA.NS", "TATACOMM.NS", "INDUSTOWER.NS"]
   },
   "Communication Services::Internet Content & Information": {
-    "label": "Internet / Digital",
-    "peers": ["GOOGL", "META", "SNAP", "PINS", "BIDU"]
+    "label": "Mega-Cap Internet & Digital (US)",
+    "peers": ["GOOGL", "META", "AMZN", "NFLX", "MSFT", "DIS"]
   },
 
   "_fallback_by_sector_india": {
     "Technology": ["TCS.NS", "INFY.NS", "WIPRO.NS", "HCLTECH.NS", "TECHM.NS"],
     "Financial Services": ["HDFCBANK.NS", "ICICIBANK.NS", "AXISBANK.NS", "KOTAKBANK.NS", "SBIN.NS"],
     "Healthcare": ["SUNPHARMA.NS", "DRREDDY.NS", "CIPLA.NS", "DIVISLAB.NS", "LUPIN.NS"],
-    "Consumer Cyclical": ["MARUTI.NS", "TATAMOTORS.NS", "M&M.NS", "BAJAJ-AUTO.NS", "EICHERMOT.NS"],
+    "Consumer Cyclical": ["MARUTI.NS", "M&M.NS", "BAJAJ-AUTO.NS", "EICHERMOT.NS", "TITAN.NS"],
     "Consumer Defensive": ["HINDUNILVR.NS", "ITC.NS", "NESTLEIND.NS", "DABUR.NS", "MARICO.NS"],
-    "Energy": ["RELIANCE.NS", "ONGC.NS", "BPCL.NS", "IOC.NS", "NTPC.NS"],
+    "Energy": ["RELIANCE.NS", "ONGC.NS", "BPCL.NS", "IOC.NS", "GAIL.NS"],
     "Basic Materials": ["TATASTEEL.NS", "JSWSTEEL.NS", "HINDALCO.NS", "PIDILITIND.NS", "SRF.NS"],
     "Industrials": ["LT.NS", "SIEMENS.NS", "ABB.NS", "HAL.NS", "BEL.NS"],
     "Real Estate": ["DLF.NS", "GODREJPROP.NS", "OBEROIRLTY.NS", "PRESTIGE.NS"],
@@ -173,16 +197,16 @@
   },
 
   "_fallback_by_sector": {
-    "Technology": ["MSFT", "AAPL", "GOOGL", "META", "NVDA"],
-    "Financial Services": ["JPM", "BAC", "GS", "MS", "HDFCBANK.NS"],
-    "Healthcare": ["JNJ", "PFE", "ABBV", "MRK", "LLY"],
-    "Consumer Cyclical": ["AMZN", "TSLA", "HD", "NKE", "MARUTI.NS"],
-    "Consumer Defensive": ["KO", "PEP", "WMT", "COST", "HINDUNILVR.NS"],
-    "Energy": ["XOM", "CVX", "ONGC.NS", "BPCL.NS", "RELIANCE.NS"],
-    "Basic Materials": ["BHP", "RIO", "TATASTEEL.NS", "HINDALCO.NS", "JSWSTEEL.NS"],
-    "Industrials": ["HON", "MMM", "LT.NS", "SIEMENS.NS", "ABB.NS"],
-    "Real Estate": ["AMT", "PLD", "DLF.NS", "GODREJPROP.NS", "PRESTIGE.NS"],
-    "Communication Services": ["GOOGL", "META", "BHARTIARTL.NS", "NFLX", "DIS"],
-    "Utilities": ["NEE", "DUK", "NTPC.NS", "POWERGRID.NS", "TATAPOWER.NS"]
+    "Technology": ["AAPL", "MSFT", "GOOGL", "NVDA", "META"],
+    "Financial Services": ["JPM", "BAC", "WFC", "GS", "MS"],
+    "Healthcare": ["JNJ", "UNH", "LLY", "ABBV", "MRK"],
+    "Consumer Cyclical": ["AMZN", "TSLA", "HD", "MCD", "NKE"],
+    "Consumer Defensive": ["WMT", "COST", "PG", "KO", "PEP"],
+    "Energy": ["XOM", "CVX", "COP", "EOG", "SLB"],
+    "Basic Materials": ["LIN", "APD", "SHW", "FCX", "NEM"],
+    "Industrials": ["HON", "CAT", "GE", "UNP", "RTX"],
+    "Real Estate": ["AMT", "PLD", "EQIX", "SPG", "O"],
+    "Communication Services": ["GOOGL", "META", "NFLX", "DIS", "TMUS"],
+    "Utilities": ["NEE", "DUK", "SO", "D", "AEP"]
   }
 }

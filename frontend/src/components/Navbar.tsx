@@ -228,6 +228,16 @@ export const Navbar: React.FC = () => {
               >
                 Sectors
               </button>
+              <button
+                onClick={() => navigate('/screener')}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                  location.pathname === '/screener'
+                    ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Screener
+              </button>
             </nav>
 
             {/* Dark / Light Toggle */}

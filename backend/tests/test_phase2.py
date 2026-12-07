@@ -51,9 +51,45 @@ class TestPeerService:
         from backend.app.services.peer_service import get_peers
         peers_indian = get_peers("TCS.NS", "Technology", "Information Technology Services")
         peers_us = get_peers("IBM", "Technology", "Information Technology Services")
-        # Both should return results but may differ (India-qualified vs generic)
+        # Both should return results and Indian ticker gets Indian peers
         assert isinstance(peers_indian, list)
         assert isinstance(peers_us, list)
+        assert all(p.endswith(".NS") for p in peers_indian)
+
+    def test_aapl_gets_large_cap_us_tech_peers(self):
+        from backend.app.services.peer_service import get_peers
+        peers = get_peers("AAPL", "Technology", "Consumer Electronics")
+        assert "MSFT" in peers
+        assert "GOOGL" in peers
+        assert "SSNLF" not in peers
+
+    def test_all_peer_map_tickers_well_formed(self):
+        """Every ticker in peer_map.json must be well-formed, deduplicated, and non-OTC."""
+        import json, re
+        from pathlib import Path
+        p = Path(__file__).parent.parent / "app" / "data" / "peer_map.json"
+        data = json.loads(p.read_text(encoding="utf-8"))
+        ticker_re = re.compile(r"^[A-Z0-9][A-Z0-9&\-]{0,14}(\.(NS|BO))?$")
+
+        def _check_list(group_name: str, tickers: list):
+            assert len(tickers) > 0, f"Empty peer list in {group_name}"
+            seen = set()
+            for t in tickers:
+                assert isinstance(t, str) and t == t.strip(), f"Whitespace in ticker {t!r} ({group_name})"
+                assert " " not in t, f"Space in ticker {t!r} ({group_name})"
+                assert ticker_re.match(t), f"Malformed ticker {t!r} in {group_name}"
+                # Guard against 5-letter US OTC foreign ordinary tickers ending in F/Y (e.g. SSNLF)
+                if "." not in t:
+                    assert not (len(t) == 5 and t[-1] in ("F", "Y")), f"OTC ticker {t!r} in {group_name}"
+                assert t not in seen, f"Duplicate ticker {t!r} in {group_name}"
+                seen.add(t)
+
+        for key, val in data.items():
+            if key.startswith("_fallback"):
+                for sec, lst in val.items():
+                    _check_list(f"{key}.{sec}", lst)
+            elif not key.startswith("_") and isinstance(val, dict):
+                _check_list(key, val.get("peers", []))
 
 
 # ── 2. Sector return calculation ──────────────────────────────────────────────

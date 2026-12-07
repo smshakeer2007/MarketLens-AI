@@ -151,6 +151,24 @@ flowchart TD
 - **Relative Strength Analysis (Stock Detail -> Fundamentals Tab)**: Interactive Recharts chart plotting stock/benchmark relative strength rebased to 100 vs `^NSEI` (Indian equities) or `SPY` (US equities), plus an optional toggleable overlay vs the stock's mapped sector index across 6M / 1Y / 2Y windows. Includes a strictly grounded 3-month plain-text summary derived solely from the computed RS figures.
 - **Data Honesty Guarantees**: FII/DII/promoter pledging remain explicitly marked `"Not available from current data source"`, and historical valuation percentiles are labeled approximate (derived from historical prices and trailing EPS, not point-in-time historical P/E).
 
+### 11. Cached Multi-Universe Stock Screener (Phase 3)
+- **Live-Verified Universe Files (`backend/app/data/universes/`)**:
+  - `NIFTY 50 (50)` — Indian NSE NIFTY 50 constituents (`nifty50.json`)
+  - `NIFTY Next 50 (50)` — Indian NSE NIFTY Next 50 constituents (`nifty_next50.json`)
+  - `India Curated Mid & Small Cap (50)` — Curated subset of liquid NSE mid/small-cap equities (`india_mid_small.json`)
+  - `US Top Large Caps (S&P 100 Subset) (90)` — Verified US large-cap equities across all 11 GICS sectors (`us_largecap.json`)
+- **Snapshot Architecture (SQLite + Background Refresh)**:
+  - Queries (`POST /api/v1/screener`) execute exclusively against the cached SQLite snapshot (`screener_snapshots`) — zero live yfinance calls per screen.
+  - Background refresh (`POST /api/v1/screener/refresh` + progress polling via `GET /api/v1/screener/status`) batches daily price downloads via `yf.download`, reuses the 24h `data_service` fundamentals cache with bounded concurrency (cap = 5) and retries, and isolates failures per ticker with recorded reasons.
+  - Automatically triggers a background refresh when a snapshot is missing or older than `SCREENER_MAX_AGE_HOURS` (default 24h).
+- **Strict Whitelist Filter Engine & Missing-Data Transparency**:
+  - Supports whitelisted technical and fundamental fields (`price`, `change_pct_1d`, `signal_score`, `rsi_14`, `price_vs_sma50_pct`, `price_vs_sma200_pct`, `cross_signal`, `pct_from_52w_high`, `pct_from_52w_low`, `volume_spike_ratio`, `pe_ratio`, `pb_ratio`, `roe`, `debt_to_equity`, `market_cap`, `dividend_yield`, `revenue_growth`, `profit_growth`, `fundamental_score`, `sector`) and operators (`gt`, `lt`, `between`, `eq`). Unknown fields are strictly rejected (HTTP 422).
+  - Missing or N/A values (such as `debt_to_equity` for financial-sector firms) never match filters silently — they are excluded and reported via `missing_data_excluded_count` and `missing_by_field`.
+- **Transparent Presets & Natural-Language Screening**:
+  - Five built-in presets (*Oversold quality*, *Breakout candidates*, *Undervalued + bullish trend*, *High dividend*, *Low debt compounders*) display their exact filters transparently in the builder.
+  - Natural-language screening (`POST /api/v1/screener/parse-nl`) converts text queries via Gemini into validated filter JSON only (never stock picks) and populates the editable builder; when `GEMINI_API_KEY` is unset, it uses a deterministic keyword/numeric fallback and clearly labels that fallback mode was used.
+- **Interactive UI (`/screener`)**: Lazy-loaded page with universe picker, snapshot-as-of banner, refresh progress indicator, preset buttons, filter builder, sortable paginated table linking to each stock page, CSV export, and mandatory educational disclaimer.
+
 ---
 
 ## 🛠️ Technology Stack
@@ -257,8 +275,8 @@ The repository includes a ready-to-use [`render.yaml`](render.yaml) blueprint:
 
 ## 🧪 Testing Suite
 
-### Backend Unit & Integration Tests (67 Tests)
-Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, and Phase 2 calculations (peers, sector returns, relative strength, comparison table assembly):
+### Backend Unit & Integration Tests (97 Tests)
+Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, and Phase 3 screener validation/filtering/NL parsing/snapshot error isolation:
 
 ```bash
 # Windows
@@ -268,8 +286,8 @@ Run the complete backend test suite covering mathematical indicator accuracy, fu
 pytest backend/tests -v
 ```
 
-### Frontend Unit & Component Tests (36 Tests — Vitest + RTL)
-Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, disclaimers, and interactive widgets:
+### Frontend Unit & Component Tests (43 Tests — Vitest + RTL)
+Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener validation & CSV export, disclaimers, and interactive widgets:
 
 ```bash
 cd frontend
@@ -305,6 +323,13 @@ All endpoints are versioned under `/api/v1`:
 | `GET` | `/stocks/{ticker}/report.pdf` | Downloadable institutional research report PDF |
 | `POST` | `/compare` | Multi-asset normalized returns and Pearson correlation matrix |
 | `POST` | `/compare/fundamentals` | Concurrent side-by-side fundamental metrics table for 2–8 tickers |
+| `GET` | `/screener/universes` | Verified screening universes with real counts & snapshot freshness |
+| `GET` | `/screener/presets` | Transparent preset definitions with exact whitelisted filter specs |
+| `GET` | `/screener/fields` | Canonical whitelist of filterable fields and allowed operators |
+| `POST` | `/screener/refresh` | Start background snapshot refresh job for a universe |
+| `GET` | `/screener/status?universe=` | Live refresh progress, duration, and per-ticker failure reasons |
+| `POST` | `/screener/parse-nl` | Convert natural-language query into validated filter JSON (Gemini or fallback) |
+| `POST` | `/screener` | Filter, sort, and paginate cached SQLite snapshot (zero live network calls) |
 | `POST` | `/backtest` | Signal Score strategy simulation vs Buy & Hold |
 | `GET` | `/watchlist` | Retrieve all saved watchlist assets with live prices and scores |
 | `POST` | `/watchlist` | Add a stock symbol to the watchlist |

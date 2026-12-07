@@ -1,5 +1,5 @@
 import datetime
-from sqlalchemy import Column, Integer, String, Float, DateTime, Text, JSON, Boolean
+from sqlalchemy import Column, Integer, String, Float, DateTime, Text, JSON, Boolean, UniqueConstraint
 from backend.app.db.database import Base
 
 class CachedPriceData(Base):
@@ -44,4 +44,62 @@ class SavedInsight(Base):
     sentiment_score = Column(Float, nullable=True)
     raw_metrics = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class ScreenerSnapshot(Base):
+    __tablename__ = "screener_snapshots"
+    __table_args__ = (UniqueConstraint("universe_id", "ticker", name="uq_screener_universe_ticker"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    universe_id = Column(String(64), index=True, nullable=False)
+    ticker = Column(String(32), index=True, nullable=False)
+    company_name = Column(String(255), nullable=True)
+    sector = Column(String(128), nullable=True)
+    industry = Column(String(128), nullable=True)
+    market = Column(String(8), nullable=False, default="US")
+    currency = Column(String(12), nullable=False, default="USD")
+    is_financial_sector = Column(Boolean, nullable=False, default=False)
+
+    # Price & technicals
+    price = Column(Float, nullable=True)
+    change_pct_1d = Column(Float, nullable=True)
+    signal_score = Column(Float, nullable=True)
+    rsi_14 = Column(Float, nullable=True)
+    price_vs_sma50_pct = Column(Float, nullable=True)
+    price_vs_sma200_pct = Column(Float, nullable=True)
+    cross_signal = Column(String(32), nullable=True)  # "golden_cross" | "death_cross" | "none"
+    cross_days_ago = Column(Integer, nullable=True)
+    pct_from_52w_high = Column(Float, nullable=True)
+    pct_from_52w_low = Column(Float, nullable=True)
+    volume_spike_ratio = Column(Float, nullable=True)
+
+    # Fundamentals
+    pe_ratio = Column(Float, nullable=True)
+    pb_ratio = Column(Float, nullable=True)
+    roe = Column(Float, nullable=True)
+    debt_to_equity = Column(Float, nullable=True)
+    market_cap = Column(Float, nullable=True)
+    dividend_yield = Column(Float, nullable=True)
+    revenue_growth = Column(Float, nullable=True)
+    profit_growth = Column(Float, nullable=True)
+    fundamental_score = Column(Float, nullable=True)
+
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
+
+class ScreenerRefreshRun(Base):
+    __tablename__ = "screener_refresh_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    universe_id = Column(String(64), unique=True, index=True, nullable=False)
+    status = Column(String(32), nullable=False, default="idle")  # idle | running | completed | failed
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    total_tickers = Column(Integer, nullable=False, default=0)
+    processed_tickers = Column(Integer, nullable=False, default=0)
+    succeeded_tickers = Column(Integer, nullable=False, default=0)
+    failed_tickers = Column(Integer, nullable=False, default=0)
+    failures = Column(JSON, nullable=False, default=list)
+    duration_seconds = Column(Float, nullable=True)
+
 
