@@ -96,7 +96,7 @@ export const Navbar: React.FC = () => {
   return (
     <header className="sticky top-0 z-50 bg-white/90 dark:bg-fintech-dark/95 backdrop-blur-md border-b border-slate-200 dark:border-fintech-cardBorder">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 gap-4">
+        <div className="flex items-center justify-between h-16 gap-3">
           
           {/* Logo & Brand */}
           <div 
@@ -117,7 +117,7 @@ export const Navbar: React.FC = () => {
           </div>
 
           {/* Search Autocomplete Bar */}
-          <div ref={searchRef} className="relative flex-1 max-w-md hidden md:block">
+          <div ref={searchRef} className="relative flex-1 min-w-[200px] sm:min-w-[240px] max-w-sm">
             <div className="relative">
               <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
@@ -138,7 +138,7 @@ export const Navbar: React.FC = () => {
 
             {/* Dropdown Suggestions */}
             {isOpen && (
-              <div className="absolute top-full left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden z-50 max-h-80 overflow-y-auto">
+              <div className="absolute top-full left-0 w-full min-w-[280px] mt-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden z-50 max-h-80 overflow-y-auto">
                 {results.length > 0 ? (
                   results.map((item) => (
                     <div
@@ -173,7 +173,7 @@ export const Navbar: React.FC = () => {
           </div>
 
           {/* Popular Ticker Quick Chips */}
-          <div className="hidden lg:flex items-center space-x-1.5">
+          <div className="hidden 2xl:flex items-center space-x-1 shrink-0">
             {POPULAR_CHIPS.map((chip) => (
               <button
                 key={chip.ticker}
@@ -186,8 +186,8 @@ export const Navbar: React.FC = () => {
           </div>
 
           {/* Nav Links & Controls */}
-          <div className="flex items-center space-x-2 sm:space-x-4">
-            <nav className="hidden sm:flex items-center space-x-1">
+          <div className="flex items-center space-x-2 min-w-0">
+            <nav className="hidden md:flex items-center space-x-0.5 overflow-x-auto">
               <button
                 onClick={() => navigate('/compare')}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
