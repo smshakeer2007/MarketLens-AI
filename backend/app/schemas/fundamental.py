@@ -120,6 +120,8 @@ class CombinedVerdict(BaseModel):
     quadrant_label: str
     quadrant_description: str
     thresholds_used: str = ""
+    is_provisional: bool = False
+    as_of: Optional[str] = None
     disclaimer: str
 
 class EarningsQualityFlag(BaseModel):

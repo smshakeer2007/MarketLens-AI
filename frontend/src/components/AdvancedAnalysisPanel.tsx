@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Calendar, Compass, Layers, Info } from 'lucide-react';
 import { getAdvancedIndicators, getMultiTimeframe, getSeasonality } from '../api/advanced';
 import { seasonalityCellClasses } from '../utils/advancedUtils';
+import { ProvisionalBadge } from './ProvisionalBadge';
 
 interface AdvancedAnalysisPanelProps {
   ticker: string;
@@ -98,7 +99,12 @@ export const AdvancedAnalysisPanel: React.FC<AdvancedAnalysisPanelProps> = ({
                       className="border-b border-slate-100 dark:border-slate-800/60 last:border-0"
                     >
                       <td className="py-3 font-bold text-slate-900 dark:text-white">
-                        {tf.label}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span>{tf.label}</span>
+                          {tf.is_provisional && (
+                            <ProvisionalBadge isProvisional={tf.is_provisional} asOf={tf.as_of} compact />
+                          )}
+                        </div>
                         {tf.last_bar_date && (
                           <span className="block text-[10px] font-normal font-mono text-slate-400">
                             Latest: {tf.last_bar_date}

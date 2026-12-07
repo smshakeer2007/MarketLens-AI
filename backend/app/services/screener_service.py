@@ -53,6 +53,7 @@ from backend.app.schemas.screener import (
 from backend.app.services.data_service import data_service
 from backend.app.services.fundamental_service import FundamentalService
 from backend.app.services.indicator_service import IndicatorService
+from backend.app.services.market_hours import is_exchange_open
 from backend.app.services.trend_service import TrendService
 
 logger = logging.getLogger(__name__)
@@ -996,6 +997,8 @@ class ScreenerService:
                 "fundamental_score": r.fundamental_score,
                 "earnings_quality_warning": bool(getattr(r, "earnings_quality_warning", False)),
                 "earnings_quality_note": getattr(r, "earnings_quality_note", None),
+                "is_provisional": bool(is_exchange_open(r.ticker, now_utc=r.updated_at)[0]) if r.updated_at else False,
+                "as_of": r.updated_at.strftime("%Y-%m-%dT%H:%M:%SZ") if r.updated_at else None,
                 "updated_at": r.updated_at.strftime("%Y-%m-%dT%H:%M:%SZ") if r.updated_at else "",
             }
             for r in orm_rows

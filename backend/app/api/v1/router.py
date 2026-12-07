@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from backend.app.api.v1.endpoints import stocks, compare, backtest, watchlist, phase2, screener, alerts, portfolio, advanced
+from backend.app.api.v1.endpoints import stocks, compare, backtest, watchlist, phase2, screener, alerts, portfolio, advanced, ai_layer
 from backend.app.core.security import require_access_key
 
 api_router = APIRouter()
@@ -25,4 +25,9 @@ api_router.include_router(
     advanced.router,
     prefix="",
     tags=["Phase 6 — Advanced Analysis"],
+)
+api_router.include_router(
+    ai_layer.router,
+    prefix="",
+    tags=["Phase 8 — AI Layer & Glossary"],
 )

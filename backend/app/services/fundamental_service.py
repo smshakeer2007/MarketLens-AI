@@ -1411,10 +1411,15 @@ class FundamentalService:
         fund_score = self.calculate_fundamental_score(ratios, piotroski, altman, val_percentile, annual_trends, is_financial)
 
         # 9. Combined Verdict (Technical + Fundamental)
+        from backend.app.services.market_hours import compute_provisional_status, extract_last_bar_date
         tech_score = 0.0
+        tech_is_provisional = False
+        tech_as_of: Optional[str] = None
         try:
             hist_df = await data_service.get_history_df(clean_ticker, range_val="1y", interval="1d", db=db)
             if len(hist_df) >= 20:
+                last_dt = extract_last_bar_date(hist_df)
+                tech_is_provisional, tech_as_of = compute_provisional_status(clean_ticker, last_dt)
                 snap = IndicatorService.get_summary_snapshot(hist_df)
                 pats = TrendService.detect_candlestick_patterns(hist_df, lookback=10)
                 sig_res = TrendService.calculate_signal_score(hist_df, snap, pats)
@@ -1423,6 +1428,8 @@ class FundamentalService:
             logger.warning(f"Error calculating technical signal for combined verdict: {e}")
 
         combined_verdict = self.calculate_combined_verdict(fund_score.total_score, tech_score)
+        combined_verdict.is_provisional = tech_is_provisional
+        combined_verdict.as_of = tech_as_of
 
         disclaimer = (
             "EDUCATIONAL AND RESEARCH TOOL ONLY • NOT FINANCIAL ADVICE. "

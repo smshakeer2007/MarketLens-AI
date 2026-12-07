@@ -166,7 +166,12 @@ export const TrendAnalysisPanel: React.FC<TrendAnalysisPanelProps> = ({ trend })
         </div>
 
         {/* Signal Score Speedometer Dial */}
-        <SignalScoreGauge score={signal_score.score} category={signal_score.category} />
+        <SignalScoreGauge
+          score={signal_score.score}
+          category={signal_score.category}
+          isProvisional={signal_score.is_provisional ?? trend.is_provisional}
+          asOf={signal_score.as_of ?? trend.as_of}
+        />
 
       </div>
 

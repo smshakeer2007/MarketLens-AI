@@ -22,10 +22,19 @@ const AdvancedAnalysisPanel = React.lazy(() =>
 const MarketContextStrip = React.lazy(() =>
   import('../components/MarketContextStrip').then((m) => ({ default: m.MarketContextStrip }))
 );
+const AskStockPanel = React.lazy(() =>
+  import('../components/ai/AskStockPanel').then((m) => ({ default: m.AskStockPanel }))
+);
+const BullBearPanel = React.lazy(() =>
+  import('../components/ai/BullBearPanel').then((m) => ({ default: m.BullBearPanel }))
+);
+const SentimentTrendChart = React.lazy(() =>
+  import('../components/ai/SentimentTrendChart').then((m) => ({ default: m.SentimentTrendChart }))
+);
 import { getAdvancedIndicators } from '../api/advanced';
 import { detectTickerMarket } from '../utils/advancedUtils';
 import { checkClientMarketOpen } from '../hooks/useLiveTicker';
-import { BarChart3, Cpu, FileText, Newspaper, AlertCircle, RefreshCw, Layers, ArrowRight, HelpCircle, Award, Compass } from 'lucide-react';
+import { BarChart3, Cpu, FileText, Newspaper, AlertCircle, RefreshCw, Layers, ArrowRight, HelpCircle, Award, Compass, Bot } from 'lucide-react';
 
 export const StockDetailPage: React.FC = () => {
   const { ticker: paramTicker } = useParams<{ ticker: string }>();
@@ -33,7 +42,7 @@ export const StockDetailPage: React.FC = () => {
   const ticker = (paramTicker || 'AAPL').toUpperCase();
   const isMarketOpen = checkClientMarketOpen(ticker);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'technicals' | 'advanced' | 'fundamentals' | 'forecast' | 'insights' | 'news'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'technicals' | 'advanced' | 'fundamentals' | 'forecast' | 'insights' | 'ask' | 'news'>('overview');
   const [selectedRange, setSelectedRange] = useState('1y');
   const [selectedPeers, setSelectedPeers] = useState<string[]>([]);
   const [advancedNeeded, setAdvancedNeeded] = useState(false);
@@ -320,6 +329,18 @@ export const StockDetailPage: React.FC = () => {
             </button>
 
             <button
+              onClick={() => setActiveTab('ask')}
+              className={`px-4 py-3 text-sm font-bold border-b-2 transition flex items-center space-x-2 whitespace-nowrap ${
+                activeTab === 'ask'
+                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
+              }`}
+            >
+              <Bot className="w-4 h-4" />
+              <span>Ask AI</span>
+            </button>
+
+            <button
               onClick={() => setActiveTab('news')}
               className={`px-4 py-3 text-sm font-bold border-b-2 transition flex items-center space-x-2 whitespace-nowrap ${
                 activeTab === 'news'
@@ -417,16 +438,29 @@ export const StockDetailPage: React.FC = () => {
             </div>
           )}
 
-          {/* Tab 4: AI Insights View */}
+          {/* Tab 4: AI Insights & Deterministic Bull vs Bear View */}
           {activeTab === 'insights' && (
-            <div>
+            <div className="space-y-6">
+              <Suspense fallback={<div className="p-6 text-xs text-slate-400 animate-pulse">Loading Bull vs Bear…</div>}>
+                <BullBearPanel ticker={ticker} />
+              </Suspense>
               <AIInsightsPanel ticker={ticker} />
             </div>
           )}
 
-          {/* Tab 5: News Sentiment View */}
+          {/* Tab 5: Ask AI (Grounded Chat + Facts Viewer) */}
+          {activeTab === 'ask' && (
+            <Suspense fallback={<div className="p-6 text-xs text-slate-400 animate-pulse">Loading Ask AI…</div>}>
+              <AskStockPanel ticker={ticker} />
+            </Suspense>
+          )}
+
+          {/* Tab 6: News Sentiment & History Trend View */}
           {activeTab === 'news' && (
-            <div>
+            <div className="space-y-6">
+              <Suspense fallback={<div className="p-6 text-xs text-slate-400 animate-pulse">Loading Sentiment Trend…</div>}>
+                <SentimentTrendChart ticker={ticker} />
+              </Suspense>
               <NewsSentimentPanel ticker={ticker} />
             </div>
           )}

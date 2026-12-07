@@ -1,5 +1,7 @@
 import React from 'react';
-import { ShieldCheck, BarChart2, Sparkles, Layers, Calendar, Activity } from 'lucide-react';
+import { ShieldCheck, BarChart2, Sparkles, Layers, Calendar, Activity, BookOpen } from 'lucide-react';
+import { GLOSSARY_CATEGORY_LABELS, GLOSSARY_ENTRIES } from '../utils/glossary';
+import type { GlossaryCategory } from '../types/aiLayer';
 
 export const MethodologyPage: React.FC = () => {
   return (
@@ -148,6 +150,57 @@ export const MethodologyPage: React.FC = () => {
               <strong>Monte Carlo &amp; Survivorship Bias:</strong> Trade-return bootstrapping (minimum 20 trades) reshuffles past returns assuming trade independence — it illustrates sequence risk and does not predict future results. Basket backtests over today&apos;s index constituents (e.g., NIFTY 50) carry an explicit survivorship-bias warning.
             </li>
           </ul>
+        </div>
+
+        {/* Central Indicator & Ratio Glossary */}
+        <div className="bg-white dark:bg-fintech-card p-6 rounded-2xl border border-slate-200 dark:border-fintech-cardBorder space-y-5">
+          <div className="flex items-center space-x-3">
+            <BookOpen className="w-5 h-5 text-blue-500" />
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                Central Indicator &amp; Ratio Glossary
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Single source of truth powering every tooltip and AI explanation ({GLOSSARY_ENTRIES.length} terms).
+              </p>
+            </div>
+          </div>
+
+          {(Object.keys(GLOSSARY_CATEGORY_LABELS) as GlossaryCategory[]).map((cat) => {
+            const items = GLOSSARY_ENTRIES.filter((e) => e.category === cat);
+            if (items.length === 0) return null;
+            return (
+              <div key={cat} className="space-y-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-blue-500">
+                  {GLOSSARY_CATEGORY_LABELS[cat]}
+                </h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 dark:bg-slate-900/70 text-slate-500">
+                      <tr>
+                        <th className="py-2 px-3 w-44">Term</th>
+                        <th className="py-2 px-3">Definition</th>
+                        <th className="py-2 px-3">How to Read</th>
+                        <th className="py-2 px-3">Key Caveat</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-slate-600 dark:text-slate-300">
+                      {items.map((item) => (
+                        <tr key={item.key} className="align-top">
+                          <td className="py-2 px-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                            {item.short_name}
+                          </td>
+                          <td className="py-2 px-3">{item.explanation}</td>
+                          <td className="py-2 px-3">{item.how_to_read}</td>
+                          <td className="py-2 px-3 text-amber-700 dark:text-amber-300/90">{item.caveat}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {/* Legal Disclaimer Box */}

@@ -44,10 +44,17 @@ class Settings(BaseSettings):
     SMTP_FROM: str = os.getenv("SMTP_FROM", "")
     ALERT_EMAIL_TO: str = os.getenv("ALERT_EMAIL_TO", "")
     
-    # AI / LLM configuration
+    # AI / LLM configuration (server-side only; NEVER exposed to frontend)
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
     LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "gemini")  # "gemini", "openai", or "offline"
+
+    # Phase 8 Chat Abuse Controls
+    CHAT_RATE_LIMIT_PER_MINUTE: int = int(os.getenv("CHAT_RATE_LIMIT_PER_MINUTE", "20"))
+    CHAT_RATE_LIMIT_PER_DAY: int = int(os.getenv("CHAT_RATE_LIMIT_PER_DAY", "200"))
+    CHAT_TIMEOUT_SECONDS: float = float(os.getenv("CHAT_TIMEOUT_SECONDS", "15.0"))
+    CHAT_MAX_OUTPUT_CHARS: int = int(os.getenv("CHAT_MAX_OUTPUT_CHARS", "1400"))
     
     # Rate Limiting
     RATE_LIMIT_PER_MINUTE: int = 60

@@ -47,6 +47,7 @@ from backend.app.schemas.advanced import (
 )
 from backend.app.services.data_service import data_service
 from backend.app.services.indicator_service import IndicatorService
+from backend.app.services.market_hours import compute_provisional_status
 from backend.app.services.trend_service import TrendService
 
 logger = logging.getLogger(__name__)
@@ -846,8 +847,15 @@ def compute_multi_timeframe(
     monthly_df = resample_ohlcv(clean_daily_full, "ME")
 
     tf_daily = _summarize_single_timeframe(clean_daily_score, "daily", "Daily (1D)", min_bars=35)
+    is_prov, as_of_iso = compute_provisional_status(ticker, tf_daily.get("last_bar_date"))
+    tf_daily["is_provisional"] = is_prov
+    tf_daily["as_of"] = as_of_iso
     tf_weekly = _summarize_single_timeframe(weekly_df, "weekly", "Weekly (W-FRI)", min_bars=35)
+    tf_weekly["is_provisional"] = False
+    tf_weekly["as_of"] = as_of_iso
     tf_monthly = _summarize_single_timeframe(monthly_df, "monthly", "Monthly (ME)", min_bars=35)
+    tf_monthly["is_provisional"] = False
+    tf_monthly["as_of"] = as_of_iso
 
     tfs = [tf_daily, tf_weekly, tf_monthly]
     avail = [t for t in tfs if t["available"]]

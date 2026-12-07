@@ -207,6 +207,8 @@ class ScreenerStockRow(BaseModel):
     fundamental_score: Optional[float] = None
     earnings_quality_warning: bool = False
     earnings_quality_note: Optional[str] = None
+    is_provisional: bool = False
+    as_of: Optional[str] = None
 
     updated_at: str
 

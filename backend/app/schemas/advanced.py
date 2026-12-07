@@ -142,6 +142,8 @@ class TimeframeSummary(BaseModel):
     price_vs_sma200_pct: Optional[float] = None
     signal_score: Optional[float] = None
     signal_label: str = "Not enough history"
+    is_provisional: bool = False
+    as_of: Optional[str] = None
     note: str = ""
 
 

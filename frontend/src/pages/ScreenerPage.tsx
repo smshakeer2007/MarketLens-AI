@@ -25,6 +25,7 @@ import {
   refreshScreener,
   runScreenerQuery,
 } from '../api/screener';
+import { ProvisionalBadge } from '../components/ProvisionalBadge';
 import type {
   FilterOperator,
   ScreenerFieldSpec,
@@ -831,7 +832,12 @@ export const ScreenerPage: React.FC = () => {
                         : 'N/A'}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
-                      {fmtNum(row.signal_score, '', 1)}
+                      <span className="inline-flex items-center justify-end gap-1">
+                        <span>{fmtNum(row.signal_score, '', 1)}</span>
+                        {row.is_provisional && (
+                          <ProvisionalBadge isProvisional={row.is_provisional} asOf={row.as_of} compact />
+                        )}
+                      </span>
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
                       {fmtNum(row.rsi_14, '', 1)}

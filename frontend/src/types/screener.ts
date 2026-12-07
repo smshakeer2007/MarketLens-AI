@@ -65,6 +65,8 @@ export interface ScreenerStockRow {
   fundamental_score: number | null;
   earnings_quality_warning?: boolean;
   earnings_quality_note?: string | null;
+  is_provisional?: boolean;
+  as_of?: string | null;
 
   updated_at: string;
 }

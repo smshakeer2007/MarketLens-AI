@@ -19,6 +19,11 @@ from backend.app.schemas.trend import TrendResponse, TrendClassification, Signal
 from backend.app.schemas.prediction import PredictRequest, PredictResponse, ForecastPoint, ModelMetrics
 from backend.app.schemas.insights import StockSentimentResponse, StockInsightsResponse, SentimentArticle, SentimentDistribution
 from backend.app.services.trend_service import TrendService
+from backend.app.services.market_hours import (
+    compute_provisional_status,
+    extract_last_bar_date,
+    filter_completed_bars,
+)
 from backend.app.services.sentiment_service import sentiment_service
 from backend.app.services.insights_service import insights_service
 from backend.app.services.pdf_report_service import pdf_report_service
@@ -179,6 +184,7 @@ async def get_stock_indicators(
 async def get_stock_trend(
     ticker: str,
     range: str = Query("1y", description="Time range for trend calculation"),
+    bars: str = Query("live", pattern="^(live|completed)$", description="'live' (default, includes partial intraday bar if open) or 'completed' (drops partial intraday bar)"),
     db: AsyncSession = Depends(get_db)
 ):
     """Analyze macro and micro trends, detect candlestick patterns, and compute transparent Signal Score (-100 to +100)."""
@@ -186,8 +192,16 @@ async def get_stock_trend(
         calc_range = range if range in ["1y", "5y", "max"] else "1y"
         df = await data_service.get_history_df(ticker, range_val=calc_range, interval="1d", db=db)
 
+        if bars == "completed":
+            df, _ = filter_completed_bars(df, ticker)
+
         if len(df) < 20:
             raise HTTPException(status_code=400, detail=f"Insufficient history data ({len(df)} bars) for trend calculation.")
+
+        last_bar_date = extract_last_bar_date(df)
+        is_provisional, as_of_iso = compute_provisional_status(ticker, last_bar_date)
+        if bars == "completed":
+            is_provisional = False
 
         snapshot = IndicatorService.get_summary_snapshot(df)
         patterns = TrendService.detect_candlestick_patterns(df, lookback=10)
@@ -216,9 +230,14 @@ async def get_stock_trend(
                 category=signal_score["category"],
                 badge_color=signal_score["badge_color"],
                 components=[SignalComponent(**c) for c in signal_score["components"]],
-                total_weight=signal_score["total_weight"]
+                total_weight=signal_score["total_weight"],
+                is_provisional=is_provisional,
+                as_of=as_of_iso,
             ),
             candlestick_patterns=[CandlestickPatternItem(**p) for p in patterns],
+            is_provisional=is_provisional,
+            as_of=as_of_iso,
+            bars_mode=bars,
             disclaimer=settings.LEGAL_DISCLAIMER
         )
     except HTTPException:
@@ -271,12 +290,29 @@ async def predict_stock_prices(
         raise HTTPException(status_code=500, detail=f"Prediction failed: {str(e)}")
 
 @router.get("/{ticker}/sentiment", response_model=StockSentimentResponse)
-async def get_stock_sentiment(ticker: str):
+async def get_stock_sentiment(
+    ticker: str,
+    db: AsyncSession = Depends(get_db),
+):
     """Fetch recent news articles and compute VADER polarity sentiment distribution."""
     try:
         data = await sentiment_service.analyze_stock_sentiment(ticker)
         articles = [SentimentArticle(**a) for a in data["articles"]]
         dist = SentimentDistribution(**data["distribution"])
+
+        # Record real daily news sentiment snapshot (never records placeholder fallback articles)
+        try:
+            from backend.app.services.news_trend_service import (
+                analyze_real_news_with_scope,
+                upsert_daily_sentiment_snapshot,
+            )
+            info = await data_service.get_ticker_info(ticker)
+            company_name = info.get("name") if isinstance(info, dict) else None
+            real_arts = await analyze_real_news_with_scope(ticker, company_name=company_name, limit=15)
+            if real_arts:
+                await upsert_daily_sentiment_snapshot(db, ticker, real_arts, company_name=company_name)
+        except Exception as snap_exc:
+            logger.debug("Non-fatal daily sentiment snapshot skip for %s: %s", ticker, snap_exc)
 
         return StockSentimentResponse(
             ticker=ticker.upper(),

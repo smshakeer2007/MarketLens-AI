@@ -162,5 +162,26 @@ class PortfolioTransaction(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
 
 
+class NewsSentimentSnapshot(Base):
+    __tablename__ = "news_sentiment_snapshots"
+    __table_args__ = (
+        UniqueConstraint("ticker", "snapshot_date", name="uq_news_sentiment_ticker_date"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticker = Column(String(32), index=True, nullable=False)
+    snapshot_date = Column(Date, index=True, nullable=False)
+    positive_count = Column(Integer, nullable=False, default=0)
+    neutral_count = Column(Integer, nullable=False, default=0)
+    negative_count = Column(Integer, nullable=False, default=0)
+    avg_compound = Column(Float, nullable=False, default=0.0)
+    headline_count = Column(Integer, nullable=False, default=0)
+    company_specific_count = Column(Integer, nullable=False, default=0)
+    market_wide_count = Column(Integer, nullable=False, default=0)
+    company_avg_compound = Column(Float, nullable=True)
+    market_avg_compound = Column(Float, nullable=True)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow, nullable=False)
+
+
 
 

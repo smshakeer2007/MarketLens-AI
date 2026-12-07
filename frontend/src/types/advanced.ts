@@ -133,6 +133,8 @@ export interface TimeframeSummary {
   price_vs_sma200_pct: number | null;
   signal_score: number | null;
   signal_label: string;
+  is_provisional?: boolean;
+  as_of?: string | null;
   note: string;
 }
 

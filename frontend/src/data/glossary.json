@@ -1,0 +1,386 @@
+[
+  {
+    "key": "sma_20",
+    "short_name": "SMA 20",
+    "category": "core_indicator",
+    "explanation": "20-day Simple Moving Average: the unweighted mean of the last 20 daily closing prices.",
+    "how_to_read": "Price above SMA 20 indicates short-term upward bias; price below indicates short-term weakness.",
+    "caveat": "Lags sudden price reversals and whipsaws in sideways markets."
+  },
+  {
+    "key": "sma_50",
+    "short_name": "SMA 50",
+    "category": "core_indicator",
+    "explanation": "50-day Simple Moving Average: medium-term trend reference across roughly 2.5 months of sessions.",
+    "how_to_read": "Often watched as medium-term dynamic support/resistance; crossing SMA 200 creates Golden or Death Crosses.",
+    "caveat": "Lagging indicator that reacts slowly to sharp regime shifts."
+  },
+  {
+    "key": "sma_200",
+    "short_name": "SMA 200",
+    "category": "core_indicator",
+    "explanation": "200-day Simple Moving Average: long-term structural trend baseline covering roughly 10 trading months.",
+    "how_to_read": "Price sustained above SMA 200 is conventionally viewed as a long-term uptrend; below as a long-term downtrend.",
+    "caveat": "Very slow to turn; requires at least 200 sessions of history."
+  },
+  {
+    "key": "ema_20",
+    "short_name": "EMA 20",
+    "category": "core_indicator",
+    "explanation": "20-day Exponential Moving Average: weights recent daily closes more heavily than older bars.",
+    "how_to_read": "Reacts faster to recent momentum shifts than SMA 20 while smoothing daily noise.",
+    "caveat": "Faster sensitivity increases false breakouts in choppy ranges."
+  },
+  {
+    "key": "ema_50",
+    "short_name": "EMA 50",
+    "category": "core_indicator",
+    "explanation": "50-day Exponential Moving Average: medium-term moving average emphasizing recent sessions.",
+    "how_to_read": "Used alongside EMA 20 or SMA 50 to track intermediate trend persistence.",
+    "caveat": "Still lags price action and can give late signals after parabolic moves."
+  },
+  {
+    "key": "ema_200",
+    "short_name": "EMA 200",
+    "category": "core_indicator",
+    "explanation": "200-day Exponential Moving Average: long-term exponentially weighted trend baseline.",
+    "how_to_read": "Tracks long-term trend slightly more responsively than SMA 200.",
+    "caveat": "Not reliable for newly listed stocks with limited trading history."
+  },
+  {
+    "key": "bollinger_bands",
+    "short_name": "Bollinger Bands (20, 2σ)",
+    "category": "core_indicator",
+    "explanation": "Volatility bands set 2 standard deviations above and below the 20-day SMA.",
+    "how_to_read": "Narrow bands indicate low-volatility compression; touches near outer bands indicate statistical price extension (%B near 0 or 1).",
+    "caveat": "Strong trends can walk along an outer band for weeks without reverting."
+  },
+  {
+    "key": "rsi_14",
+    "short_name": "RSI (14)",
+    "category": "core_indicator",
+    "explanation": "Wilder's 14-period Relative Strength Index measuring the speed and magnitude of recent gains versus losses on a 0–100 scale.",
+    "how_to_read": "Readings above 70 are conventionally overbought, below 30 are oversold, and 50–70 indicates steady bullish momentum.",
+    "caveat": "RSI can stay overbought or oversold for extended periods during strong directional trends."
+  },
+  {
+    "key": "macd",
+    "short_name": "MACD (12, 26, 9)",
+    "category": "core_indicator",
+    "explanation": "Moving Average Convergence Divergence: difference between 12-day and 26-day EMAs compared to a 9-day signal EMA.",
+    "how_to_read": "MACD above its signal line with a positive histogram reflects upward momentum; below reflects downward momentum.",
+    "caveat": "Generates frequent whipsaw crossovers in trendless markets."
+  },
+  {
+    "key": "stochastic",
+    "short_name": "Stochastic (%K, %D)",
+    "category": "core_indicator",
+    "explanation": "Momentum oscillator comparing a closing price to its high–low range over the past 14 bars.",
+    "how_to_read": "Readings above 80 reflect closes near period highs; below 20 reflect closes near period lows.",
+    "caveat": "Oscillators can stay pinned near 0 or 100 in sustained trends."
+  },
+  {
+    "key": "atr_14",
+    "short_name": "ATR (14)",
+    "category": "core_indicator",
+    "explanation": "14-period Average True Range measuring average daily high–low price movement including overnight gaps.",
+    "how_to_read": "Higher ATR means wider daily price swings (higher volatility); used for volatility-adjusted stops and sizing.",
+    "caveat": "Measures volatility magnitude only, not price direction."
+  },
+  {
+    "key": "adx",
+    "short_name": "ADX (14)",
+    "category": "core_indicator",
+    "explanation": "Average Directional Index measuring overall trend strength on a 0–100 scale regardless of direction.",
+    "how_to_read": "Values above 25 indicate a strong directional trend; values below 20 indicate range-bound or weak trend conditions.",
+    "caveat": "ADX rises during strong downtrends as well as strong uptrends."
+  },
+  {
+    "key": "pivots",
+    "short_name": "Classic Pivot Levels",
+    "category": "core_indicator",
+    "explanation": "Reference support (S1/S2) and resistance (R1/R2) levels computed from the prior bar's high, low, and close.",
+    "how_to_read": "Provides mechanical price checkpoints above and below the central pivot point.",
+    "caveat": "Purely arithmetic reference levels; prices routinely break straight through them on news."
+  },
+  {
+    "key": "supertrend",
+    "short_name": "Supertrend (10, 3×)",
+    "category": "advanced_indicator",
+    "explanation": "Volatility-adjusted trailing trend line built from Wilder's 10-bar ATR multiplied by 3.0.",
+    "how_to_read": "Green line below price indicates bullish trend regime; red line above price indicates bearish regime.",
+    "caveat": "Can flip back and forth rapidly during sideways consolidation."
+  },
+  {
+    "key": "parabolic_sar",
+    "short_name": "Parabolic SAR (0.02 / 0.20)",
+    "category": "advanced_indicator",
+    "explanation": "Welles Wilder's Stop-and-Reverse trailing dots that accelerate closer to price as a trend extends.",
+    "how_to_read": "Dots below candles indicate bullish regime; dots above candles indicate bearish regime.",
+    "caveat": "Performs poorly in choppy, non-trending markets."
+  },
+  {
+    "key": "ichimoku",
+    "short_name": "Ichimoku Cloud (9/26/52)",
+    "category": "advanced_indicator",
+    "explanation": "Multi-line equilibrium system combining short/medium midpoints (Tenkan/Kijun) and a 26-day forward-projected cloud (Span A & B).",
+    "how_to_read": "Price above the cloud signals bullish structure, inside signals transition/consolidation, and below signals bearish structure.",
+    "caveat": "Requires 52+ bars and lags rapid short-term reversals because the cloud is shifted forward 26 bars."
+  },
+  {
+    "key": "obv",
+    "short_name": "On-Balance Volume (OBV)",
+    "category": "advanced_indicator",
+    "explanation": "Running cumulative volume total that adds daily volume on up closes and subtracts volume on down closes.",
+    "how_to_read": "Rising OBV alongside rising price confirms volume participation; divergence can signal weakening conviction.",
+    "caveat": "A single high-volume event day can skew the cumulative level for months."
+  },
+  {
+    "key": "anchored_vwap",
+    "short_name": "Anchored VWAP",
+    "category": "advanced_indicator",
+    "explanation": "Volume-weighted average typical price accumulated across daily bars from a chosen start date onward.",
+    "how_to_read": "Estimates the average volume-weighted price paid since the anchor date; price above means average buyers since that date are in profit.",
+    "caveat": "This is a multi-day anchored VWAP on daily bars — NOT intraday daily-reset VWAP."
+  },
+  {
+    "key": "rolling_vwap_20",
+    "short_name": "Rolling 20D VWAP",
+    "category": "advanced_indicator",
+    "explanation": "Volume-weighted average typical price computed over a trailing 20-trading-day rolling window.",
+    "how_to_read": "Acts as a volume-sensitive alternative to SMA 20 for short-term average traded price.",
+    "caveat": "Computed from daily OHLCV bars, not tick-level intraday trades."
+  },
+  {
+    "key": "rolling_vwap_50",
+    "short_name": "Rolling 50D VWAP",
+    "category": "advanced_indicator",
+    "explanation": "Volume-weighted average typical price computed over a trailing 50-trading-day rolling window.",
+    "how_to_read": "Acts as a medium-term volume-weighted price benchmark comparable to SMA 50.",
+    "caveat": "Computed from daily OHLCV bars, not intraday session resets."
+  },
+  {
+    "key": "fibonacci",
+    "short_name": "Fibonacci Retracement",
+    "category": "advanced_indicator",
+    "explanation": "Horizontal ratios (23.6%, 38.2%, 50%, 61.8%, 78.6%) drawn between the most recent major swing high and swing low.",
+    "how_to_read": "Highlights proportional pullback zones relative to the detected swing range and dates.",
+    "caveat": "Levels depend directly on the chosen swing window and have no statistical guarantee of holding."
+  },
+  {
+    "key": "support_resistance",
+    "short_name": "Support & Resistance Zones",
+    "category": "advanced_indicator",
+    "explanation": "Heuristic horizontal price bands created by clustering local 5-bar pivot highs and lows within ±1.5% tolerance.",
+    "how_to_read": "Zones with multiple historical touches summarize prior reaction areas below (support) or above (resistance) current price.",
+    "caveat": "Purely a descriptive heuristic of past pivots — not guaranteed price barriers."
+  },
+  {
+    "key": "signal_score",
+    "short_name": "Signal Score (-100 to +100)",
+    "category": "signal_score",
+    "explanation": "Transparent weighted composite of 6 technical categories: MA alignment (±25), RSI (±20), MACD (±20), ADX/Slope (±15), Bollinger (±10), and Candlesticks (±10).",
+    "how_to_read": "Scores >= +20 classify as Bullish, <= -20 as Bearish, and between -20 and +20 as Neutral.",
+    "caveat": "Purely technical and historical; during live market hours a partial intraday bar can swing the score."
+  },
+  {
+    "key": "ma_alignment",
+    "short_name": "MA Alignment (±25)",
+    "category": "signal_score",
+    "explanation": "Signal Score component evaluating whether price trades above or below SMA 20 (±7), SMA 50 (±8), and SMA 200 (±10).",
+    "how_to_read": "+25 means price is above all three averages; -25 means below all three.",
+    "caveat": "Step-function thresholds mean a small tick crossing an SMA shifts the score immediately."
+  },
+  {
+    "key": "rsi_momentum",
+    "short_name": "RSI Momentum (±20)",
+    "category": "signal_score",
+    "explanation": "Signal Score component scoring Wilder's 14-day RSI across expansion (50–70), contraction (30–50), overbought (>=70), and oversold (<=30) zones.",
+    "how_to_read": "Awards positive points to healthy 50–70 momentum and oversold readings; penalizes overbought (>=70) and bearish contraction.",
+    "caveat": "Mean-reversion rules at extremes can conflict with strong breakout trends."
+  },
+  {
+    "key": "macd_convergence",
+    "short_name": "MACD Convergence (±20)",
+    "category": "signal_score",
+    "explanation": "Signal Score component combining MACD vs Signal line crossover (±12) and histogram sign (±8).",
+    "how_to_read": "+20 indicates bullish crossover and positive acceleration; -20 indicates bearish crossover and negative acceleration.",
+    "caveat": "Inherits MACD lag and can flip quickly near zero."
+  },
+  {
+    "key": "adx_trend_strength",
+    "short_name": "Trend Strength — ADX & Slope (±15)",
+    "category": "signal_score",
+    "explanation": "Signal Score component pairing 30-day linear regression slope direction (±7.5) with ADX >= 25 trend conviction (±7.5).",
+    "how_to_read": "Amplifies directional score only when ADX confirms trend strength (>= 25).",
+    "caveat": "30-day slope can remain positive briefly after a sharp recent sell-off."
+  },
+  {
+    "key": "bb_envelope",
+    "short_name": "Bollinger Envelope (±10)",
+    "category": "signal_score",
+    "explanation": "Signal Score component using Bollinger %B to locate price within its 20-day volatility envelope.",
+    "how_to_read": "Scores upper-half positioning mildly positive and statistical extremes (>0.9 / <0.1) as stretched.",
+    "caveat": "Volatility contractions can make small rupee/dollar moves look extreme in %B."
+  },
+  {
+    "key": "candlestick_patterns",
+    "short_name": "Candlestick Formations (±10)",
+    "category": "signal_score",
+    "explanation": "Signal Score component checking the trailing 10 sessions for classic single- and multi-bar candlestick patterns.",
+    "how_to_read": "Adds +10 for recent bullish reversal formations (Hammer, Bullish Engulfing, Morning Star) or -10 for bearish formations.",
+    "caveat": "Individual candlestick patterns have modest standalone reliability without broader confirmation."
+  },
+  {
+    "key": "trailing_pe",
+    "short_name": "Trailing P/E",
+    "category": "fundamental_ratio",
+    "explanation": "Price-to-Earnings ratio dividing current share price by trailing 12-month diluted earnings per share.",
+    "how_to_read": "Shows how many years of current trailing earnings the market is paying for; compare against sector peers and growth rate.",
+    "caveat": "Can appear artificially low if trailing earnings include one-off non-operating gains, or N/A if unprofitable."
+  },
+  {
+    "key": "forward_pe",
+    "short_name": "Forward P/E",
+    "category": "fundamental_ratio",
+    "explanation": "Current share price divided by consensus analyst projected earnings per share for the next 12 months.",
+    "how_to_read": "Lower forward P/E than trailing P/E implies analysts expect earnings growth.",
+    "caveat": "Relies on analyst estimates that are frequently revised downward during slowdowns."
+  },
+  {
+    "key": "price_to_book",
+    "short_name": "Price-to-Book (P/B)",
+    "category": "fundamental_ratio",
+    "explanation": "Market capitalization divided by shareholders' book equity.",
+    "how_to_read": "Particularly relevant for banks and asset-heavy businesses; P/B below 1.0x means trading below accounting net worth.",
+    "caveat": "Less meaningful for asset-light software or brand-driven firms with high intangible value."
+  },
+  {
+    "key": "ev_ebitda",
+    "short_name": "EV / EBITDA",
+    "category": "fundamental_ratio",
+    "explanation": "Enterprise Value (market cap + debt − cash) divided by earnings before interest, taxes, depreciation, and amortization.",
+    "how_to_read": "Capital-structure-neutral valuation multiple useful for comparing companies with different debt loads.",
+    "caveat": "Not applicable to banks/NBFCs and ignores capital expenditure requirements."
+  },
+  {
+    "key": "roe",
+    "short_name": "Return on Equity (ROE)",
+    "category": "fundamental_ratio",
+    "explanation": "Net income divided by shareholders' equity, expressed as a percentage.",
+    "how_to_read": "Measures how efficiently management generates profit from equity capital; sustained >15% is generally strong.",
+    "caveat": "High leverage or one-off non-operating gains can inflate ROE without improving core operations."
+  },
+  {
+    "key": "roce",
+    "short_name": "Return on Capital Employed (ROCE)",
+    "category": "fundamental_ratio",
+    "explanation": "Operating profit (EBIT) divided by capital employed (Total Assets minus Current Liabilities).",
+    "how_to_read": "Measures operating return across both debt and equity capital; helps distinguish genuine profitability from leverage.",
+    "caveat": "Marked Not Applicable for financial-sector firms (banks/NBFCs) where deposits are customer liabilities."
+  },
+  {
+    "key": "debt_to_equity",
+    "short_name": "Debt-to-Equity (D/E)",
+    "category": "fundamental_ratio",
+    "explanation": "Total financial debt divided by total shareholders' equity.",
+    "how_to_read": "Lower D/E (< 0.5x–1.0x) indicates a more conservative balance sheet with lower solvency risk.",
+    "caveat": "Not applicable to banks and insurers; capital-intensive utilities normally carry higher D/E."
+  },
+  {
+    "key": "interest_coverage",
+    "short_name": "Interest Coverage",
+    "category": "fundamental_ratio",
+    "explanation": "Operating income (EBIT) divided by interest expense.",
+    "how_to_read": "Indicates how many times operating earnings can pay debt interest; values above 5x indicate comfortable coverage.",
+    "caveat": "Not applicable to financial institutions or debt-free companies with zero reported interest expense."
+  },
+  {
+    "key": "operating_margin",
+    "short_name": "Operating Margin",
+    "category": "fundamental_ratio",
+    "explanation": "Operating income divided by total revenue, expressed as a percentage.",
+    "how_to_read": "Measures core business profitability before financing costs, taxes, and non-operating items.",
+    "caveat": "Margin norms vary dramatically by industry (retail vs software)."
+  },
+  {
+    "key": "net_margin",
+    "short_name": "Net Profit Margin",
+    "category": "fundamental_ratio",
+    "explanation": "Net income divided by total revenue, expressed as a percentage.",
+    "how_to_read": "Shows the share of each revenue rupee/dollar remaining as bottom-line profit after all costs and taxes.",
+    "caveat": "If net margin exceeds operating margin by a wide margin, check for one-off non-operating gains."
+  },
+  {
+    "key": "eps_trailing",
+    "short_name": "Trailing EPS",
+    "category": "fundamental_ratio",
+    "explanation": "Diluted net income attributable to common shareholders divided by diluted shares over the trailing 12 months.",
+    "how_to_read": "Tracks per-share earnings power; growing EPS over multiple years supports fundamental expansion.",
+    "caveat": "Can be boosted by share buybacks or non-recurring items without underlying sales growth."
+  },
+  {
+    "key": "dividend_yield",
+    "short_name": "Dividend Yield",
+    "category": "fundamental_ratio",
+    "explanation": "Annualized cash dividend per share divided by current share price, expressed as a percentage.",
+    "how_to_read": "Measures cash income return relative to price; values above 25% or conflicting data sources are hidden as N/A.",
+    "caveat": "Very high yields can signal a fallen stock price and a potential dividend cut rather than safety."
+  },
+  {
+    "key": "current_ratio",
+    "short_name": "Current Ratio",
+    "category": "fundamental_ratio",
+    "explanation": "Current assets divided by current liabilities.",
+    "how_to_read": "Values above 1.5x indicate short-term liquidity headroom to meet obligations due within 12 months.",
+    "caveat": "Not applicable to financial-sector institutions; slow-moving inventory can overstate liquidity."
+  },
+  {
+    "key": "fundamental_score",
+    "short_name": "Fundamental Score (0–100)",
+    "category": "fundamental_score",
+    "explanation": "Transparent 4-pillar score weighting Profitability (30%), Solvency (25%), Growth (25%), and Valuation (20%); adaptively re-weighted for financial firms.",
+    "how_to_read": "Scores >= 60 denote solid historical fundamentals across the weighted pillars.",
+    "caveat": "Based on trailing filings from yfinance; does not capture qualitative moats or future disruptions."
+  },
+  {
+    "key": "piotroski_f_score",
+    "short_name": "Piotroski F-Score (0–9)",
+    "category": "fundamental_score",
+    "explanation": "Nine binary accounting checks covering profitability, leverage/liquidity, and operating efficiency.",
+    "how_to_read": "7–9 indicates strong accounting health; 0–3 indicates weaker financial trends.",
+    "caveat": "Not applicable to banks/NBFCs and depends on completeness of Yahoo Finance statement lines."
+  },
+  {
+    "key": "altman_z_score",
+    "short_name": "Altman Z''-Score",
+    "category": "fundamental_score",
+    "explanation": "Four-factor emerging-market/non-manufacturing balance-sheet distress score using working capital, retained earnings, EBIT, and equity/liabilities.",
+    "how_to_read": "Above 2.60 = Safe Zone; 1.10–2.60 = Grey Zone; below 1.10 = Distress Zone.",
+    "caveat": "Not applicable to financial-sector companies; statistical score, not a default prediction."
+  },
+  {
+    "key": "earnings_quality",
+    "short_name": "Earnings Quality Check",
+    "category": "fundamental_score",
+    "explanation": "Flags cases where net margin substantially exceeds operating margin or non-operating gains make up a large share of net income.",
+    "how_to_read": "A warning indicates trailing P/E and ROE may overstate core operating profitability due to one-off gains.",
+    "caveat": "Descriptive accounting flag — always verify footnotes in official filings."
+  },
+  {
+    "key": "valuation_percentile",
+    "short_name": "Historical Valuation Percentile",
+    "category": "fundamental_score",
+    "explanation": "Ranks current trailing P/E against an approximate 2-year historical P/E band reconstructed from daily prices and trailing EPS.",
+    "how_to_read": "Low percentiles (<25%) mean current valuation sits near the lower end of its 2-year range; high (>75%) near the upper end.",
+    "caveat": "Explicitly approximate (uses current trailing EPS rather than point-in-time historical EPS)."
+  },
+  {
+    "key": "relative_strength",
+    "short_name": "Relative Strength (RS)",
+    "category": "fundamental_score",
+    "explanation": "Stock price divided by its market benchmark (NIFTY 50 or SPY), rebased to 100 at the start of the window.",
+    "how_to_read": "Rising RS above 100 indicates the stock outperformed the benchmark over that period; falling RS indicates underperformance.",
+    "caveat": "Measures relative past performance only; a stock can have rising RS while both it and the market decline."
+  }
+]

@@ -132,6 +132,8 @@ export interface SignalScoreResult {
   badge_color: string;
   components: SignalComponent[];
   total_weight: number;
+  is_provisional?: boolean;
+  as_of?: string | null;
 }
 
 export interface MAAlignment {
@@ -164,6 +166,9 @@ export interface TrendResponse {
   classification: TrendClassification;
   signal_score: SignalScoreResult;
   candlestick_patterns: CandlestickPatternItem[];
+  is_provisional?: boolean;
+  as_of?: string | null;
+  bars_mode?: 'live' | 'completed';
   disclaimer: string;
 }
 
@@ -504,6 +509,8 @@ export interface CombinedVerdict {
   quadrant_label: string;
   quadrant_description: string;
   thresholds_used: string;
+  is_provisional?: boolean;
+  as_of?: string | null;
   disclaimer: string;
 }
 

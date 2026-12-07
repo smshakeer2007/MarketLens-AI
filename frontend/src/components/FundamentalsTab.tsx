@@ -28,6 +28,8 @@ import {
   Compass,
 } from 'lucide-react';
 import { getStockFundamentals } from '../api/client';
+import { ProvisionalBadge } from './ProvisionalBadge';
+import { getGlossaryTooltip } from '../utils/glossary';
 import { isIndianTicker, getCurrencySymbol } from '../utils/formatters';
 import type {
   StockFundamentalsResponse,
@@ -291,6 +293,10 @@ export const FundamentalsTab: React.FC<FundamentalsTabProps> = ({ ticker }) => {
               <div className="flex items-center space-x-2 text-xs font-semibold text-slate-400">
                 <Compass className="w-4 h-4 text-purple-500" />
                 <span>Combined Verdict (Technical + Fundamental)</span>
+                <ProvisionalBadge
+                  isProvisional={combined_verdict.is_provisional}
+                  asOf={combined_verdict.as_of}
+                />
               </div>
               <span className="text-[11px] font-medium text-slate-400">
                 Descriptive Taxonomy • Non-Prescriptive
@@ -564,8 +570,14 @@ export const FundamentalsTab: React.FC<FundamentalsTabProps> = ({ ticker }) => {
             >
               <div>
                 <div className="flex justify-between items-start mb-1.5">
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center space-x-1">
+                  <span
+                    className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center space-x-1"
+                    title={getGlossaryTooltip(r.key) || r.description}
+                  >
                     <span>{r.name}</span>
+                    {getGlossaryTooltip(r.key) && (
+                      <HelpCircle className="w-3 h-3 text-slate-400 shrink-0" />
+                    )}
                   </span>
                   <span
                     className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${

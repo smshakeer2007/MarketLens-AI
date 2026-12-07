@@ -1,11 +1,19 @@
 import React from 'react';
+import { ProvisionalBadge } from './ProvisionalBadge';
 
 interface SignalScoreGaugeProps {
   score: number; // -100 to +100
   category: string;
+  isProvisional?: boolean;
+  asOf?: string | null;
 }
 
-export const SignalScoreGauge: React.FC<SignalScoreGaugeProps> = ({ score, category }) => {
+export const SignalScoreGauge: React.FC<SignalScoreGaugeProps> = ({
+  score,
+  category,
+  isProvisional,
+  asOf,
+}) => {
   // Normalize score (-100 to +100) to angle (-90deg to +90deg)
   const clamped = Math.max(Math.min(score, 100), -100);
   const angle = (clamped / 100) * 90; // -90 deg at -100, 0 deg at 0, +90 deg at +100
@@ -93,10 +101,15 @@ export const SignalScoreGauge: React.FC<SignalScoreGaugeProps> = ({ score, categ
         </div>
         <div className="text-[11px] text-slate-400 mt-0.5">Scale: -100 to +100</div>
 
-        {/* Category Pill */}
+        {/* Category Pill + Provisional Badge */}
         <div className={`mt-2.5 inline-block px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wide border ${getBadgeStyle()}`}>
           {category}
         </div>
+        {isProvisional && (
+          <div className="mt-2 flex justify-center">
+            <ProvisionalBadge isProvisional={isProvisional} asOf={asOf} />
+          </div>
+        )}
       </div>
     </div>
   );

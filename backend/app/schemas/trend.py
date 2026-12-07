@@ -21,6 +21,8 @@ class SignalScoreResult(BaseModel):
     badge_color: str
     components: List[SignalComponent]
     total_weight: float
+    is_provisional: bool = False
+    as_of: Optional[str] = None
 
 class MAAlignment(BaseModel):
     above_sma20: bool
@@ -49,5 +51,8 @@ class TrendResponse(BaseModel):
     classification: TrendClassification
     signal_score: SignalScoreResult
     candlestick_patterns: List[CandlestickPatternItem]
+    is_provisional: bool = False
+    as_of: Optional[str] = None
+    bars_mode: str = "live"
     disclaimer: str
 

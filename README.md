@@ -229,6 +229,23 @@ flowchart TD
 - **Market Context Widget**:
   - Displays India VIX (`^INDIAVIX`), NIFTY 50 (`^NSEI`), Bank NIFTY (`^NSEBANK`), CBOE VIX (`^VIX`), and S&P 500 (`^GSPC`) with latest level, 1D & 1M changes, distance vs 50/200 DMA, 1-year VIX percentile, and refresh timestamp — filtered to the ticker's market on `/stock/:ticker` and shown in full on `/sectors`.
 
+### 15. Provisional Intraday Transparency & Grounded AI Layer (Phase 8)
+- **Provisional Intraday Bar Flagging (Default Scoring Unchanged)**:
+  - `GET /api/v1/stocks/{ticker}/trend` accepts `?bars=live|completed` (default `live`, preserving existing behavior) and returns `is_provisional` + `as_of` UTC timestamp (`true` only when the ticker's exchange is open and the last daily bar is dated today in exchange local time).
+  - Surfaces a `"Provisional (intraday)"` badge with as-of time next to the Signal Score gauge, Multi-Timeframe Daily row, Screener table, and Fundamentals Combined Verdict.
+- **Canonical Facts Bundle (`GET /api/v1/stocks/{ticker}/facts`)**:
+  - Assembles one 5-minute cached JSON facts bundle strictly from existing MarketLens AI services (basic info, price & 52W range, Signal Score breakdown, core & advanced indicators, MTF summary, fundamentals ratios/scores/earnings-quality/financial-sector flags, relative strength, curated peers, market context, and real news headlines). Missing items are explicitly `null` with a `reason`.
+- **Ask About This Stock (`POST /api/v1/stocks/{ticker}/chat`)**:
+  - Server-side Gemini only (`GEMINI_API_KEY` never leaves the backend), falling back cleanly to a deterministic intent router & glossary lookup when unconfigured or timed out (`mode: "gemini" | "fallback"`).
+  - **Prompt-Injection Defence & Output Validation**: Sanitizes and fences external news headlines inside `<<<UNTRUSTED_NEWS_DATA_BEGIN>>>` delimiters, verifies all numbers in answers against the facts bundle (flagging unmatched figures with a visible warning), rewrites directive buy/sell/target-price language into neutral descriptive facts (`recommendation_filtered`), enforces per-IP rate limiting (20/min, 200/day -> HTTP `429`), and never stores chat history or logs full questions at `INFO`.
+  - UI includes suggested prompt chips, mode badge, cited fact keys, and a collapsible **"Data used"** inspector.
+- **Deterministic Bull vs Bear Panel (`GET /api/v1/stocks/{ticker}/bull-bear`)**:
+  - Rule-based side-by-side Bullish, Bearish/Risk, and Neutral/Unavailable breakdown with exact metric, value, rule triggered, and cited fact keys — works with zero LLM calls, plus an optional `?paraphrase=true` toggle validated through the same number and non-advisory filters.
+- **News Sentiment Trend Over Time (`GET /api/v1/stocks/{ticker}/sentiment-trend`)**:
+  - Persists one daily `NewsSentimentSnapshot` per ticker per day whenever real news is fetched (plus a failure-isolated daily background job for Watchlist and Portfolio tickers). Never backfills or fabricates prior days; classifies headlines into `company` vs `market` via a documented heuristic and renders multi-line trend charts with `"N days of history collected so far"`.
+- **Central Indicator & Ratio Glossary (`GET /api/v1/glossary`)**:
+  - Single JSON glossary (`backend/app/data/glossary.json` synced to `frontend/src/data/glossary.json`) covering all core indicators, Phase 6 overlays, Signal Score components, and fundamental ratios/scores — powering UI tooltips and the full glossary table on `/methodology`.
+
 ---
 
 ## 🚫 Data Not Available
@@ -347,7 +364,7 @@ The repository includes a ready-to-use [`render.yaml`](render.yaml) blueprint:
 ## 🧪 Testing Suite
 
 ### Backend Unit & Integration Tests (157 Tests)
-Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring & earnings-quality flags, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A shared access key, Phase 5 portfolio tracker, Phase 6 advanced analysis & Signal Score consistency, and Phase 7 backtester upgrades (reproducibility, next-open zero look-ahead, gap fills, same-bar stop-first, trailing ratchet, ATR sizing & no-leverage cap, India costs on stop exits, IS/OOS zero-leakage, rolling walk-forward, sweep cap & cache, Monte Carlo seed & min-trades guard, monthly returns, basket failure isolation):
+Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring & earnings-quality flags, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A shared access key, Phase 5 portfolio tracker, Phase 6 advanced analysis & Signal Score consistency, Phase 7 backtester upgrades, and Phase 8 provisional bar & AI layer (190 tests total):
 
 ```bash
 # Windows
@@ -357,8 +374,8 @@ Run the complete backend test suite covering mathematical indicator accuracy, fu
 pytest backend/tests -v
 ```
 
-### Frontend Unit & Component Tests (62 Tests — Vitest + RTL)
-Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A access key helpers, Phase 5 portfolio helpers, Phase 6 overlay persistence/tooltips/seasonality helpers, Phase 7 backtest grid/monthly/basket helpers, disclaimers, and interactive widgets:
+### Frontend Unit & Component Tests (67 Tests — Vitest + RTL)
+Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A access key helpers, Phase 5 portfolio helpers, Phase 6 overlay persistence/tooltips/seasonality helpers, Phase 7 backtest grid/monthly/basket helpers, Phase 8 glossary completeness & provisional badges, disclaimers, and interactive widgets:
 
 ```bash
 cd frontend
@@ -387,7 +404,12 @@ All endpoints are versioned under `/api/v1`:
 | `GET` | `/stocks/{ticker}/multi-timeframe` | Daily, Weekly (`W-FRI`), and Monthly (`ME`) resampled trend & Signal Score alignment |
 | `GET` | `/stocks/{ticker}/seasonality?min_samples=5` | Historical calendar-month & weekday returns/win-rates with sample-size gating |
 | `GET` | `/market-context` | India VIX, NIFTY 50, Bank NIFTY, CBOE VIX, S&P 500 levels, DMA distances & 1Y VIX percentile |
-| `GET` | `/stocks/{ticker}/trend` | Primary trend classification and transparent Signal Score |
+| `GET` | `/stocks/{ticker}/trend?bars=live\|completed` | Primary trend classification, transparent Signal Score, `is_provisional` & `as_of` |
+| `GET` | `/stocks/{ticker}/facts` | Phase 8 canonical 5m-cached JSON facts bundle with explicit missing reasons |
+| `POST` | `/stocks/{ticker}/chat` | Grounded AI Q&A (server-side Gemini or deterministic fallback, validated & rate-limited) |
+| `GET` | `/stocks/{ticker}/bull-bear?paraphrase=false` | Deterministic rule-based Bull vs Bear breakdown (+ optional validated paraphrase) |
+| `GET` | `/stocks/{ticker}/sentiment-trend` | Collected daily news sentiment snapshots (overall, company-specific, market-wide) |
+| `GET` | `/glossary` | Central indicator, Signal Score, and fundamental ratio glossary |
 | `POST` | `/stocks/{ticker}/predict` | Machine learning price forecast with confidence intervals |
 | `GET` | `/stocks/{ticker}/sentiment` | News headline sentiment polarity scores and distribution |
 | `GET` | `/stocks/{ticker}/insights` | Strictly grounded AI executive summary and catalysts |

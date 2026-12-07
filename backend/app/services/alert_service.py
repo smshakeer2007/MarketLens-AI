@@ -587,6 +587,7 @@ class AlertService:
         self._last_cycle_events_created: int = 0
         self._last_cycle_errors: List[AlertTickerError] = []
         self._last_post_close_by_market: Dict[str, str] = {}
+        self._last_news_snapshot_date: Optional[str] = None
 
     @property
     def is_running(self) -> bool:
@@ -643,6 +644,17 @@ class AlertService:
                 await self.run_check_cycle(ignore_market_hours=False)
             except Exception as exc:
                 logger.error("Alerts scheduler cycle error (non-fatal): %s", exc, exc_info=True)
+
+            # Once per UTC calendar day, capture real news sentiment snapshots for watchlist & portfolio tickers
+            today_utc = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+            if self._last_news_snapshot_date != today_utc:
+                try:
+                    from backend.app.services.news_trend_service import snapshot_tracked_tickers_daily
+                    async with AsyncSessionLocal() as snap_db:
+                        await snapshot_tracked_tickers_daily(snap_db)
+                    self._last_news_snapshot_date = today_utc
+                except Exception as snap_exc:
+                    logger.warning("Daily news sentiment snapshot job error (non-fatal): %s", snap_exc)
 
     # ── CRUD ──────────────────────────────────────────────────────────────────
 
