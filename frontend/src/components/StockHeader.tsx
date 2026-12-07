@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { TrendingUp, TrendingDown, FileDown, RefreshCw, BellPlus } from 'lucide-react';
+import { TrendingUp, TrendingDown, FileDown, RefreshCw, BellPlus, Briefcase } from 'lucide-react';
 import type { TickerInfo } from '../types';
 import { apiClient } from '../api/client';
 import { useLiveTicker } from '../hooks/useLiveTicker';
@@ -117,6 +117,20 @@ export const StockHeader: React.FC<StockHeaderProps> = ({ info, isFetching, onRe
             >
               <BellPlus className="w-3.5 h-3.5" />
               <span>Create Alert</span>
+            </button>
+            <button
+              onClick={() =>
+                navigate(
+                  `/portfolio?add=${encodeURIComponent(info.ticker)}${
+                    current > 0 ? `&price=${current.toFixed(2)}` : ''
+                  }`
+                )
+              }
+              className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition border border-emerald-200 dark:border-emerald-800"
+              title="Record a buy/sell transaction for this stock in your portfolio"
+            >
+              <Briefcase className="w-3.5 h-3.5" />
+              <span>Add to Portfolio</span>
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-3 mt-1 text-xs">

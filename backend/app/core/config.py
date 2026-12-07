@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     SCREENER_MAX_AGE_HOURS: int = int(os.getenv("SCREENER_MAX_AGE_HOURS", "24"))
     SCREENER_CROSS_LOOKBACK_DAYS: int = int(os.getenv("SCREENER_CROSS_LOOKBACK_DAYS", "20"))
 
+    # Optional shared access key for private endpoints (/alerts, /portfolio)
+    # When empty/unset, endpoints remain open for local development. Never log this value.
+    APP_ACCESS_KEY: str = os.getenv("APP_ACCESS_KEY", "")
+
     # Alerts Scheduler & Delivery Channels (all optional except in-app)
     ALERTS_SCHEDULER_ENABLED: bool = os.getenv("ALERTS_SCHEDULER_ENABLED", "true").lower() in ("1", "true", "yes")
     ALERTS_CHECK_INTERVAL_MINUTES: int = int(os.getenv("ALERTS_CHECK_INTERVAL_MINUTES", "15"))

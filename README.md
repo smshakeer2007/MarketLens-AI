@@ -196,6 +196,24 @@ flowchart TD
 4. Visit `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates` in your browser and find `"chat": {"id": 123456789}` → set `TELEGRAM_CHAT_ID=123456789` in `.env`.
 5. Restart the backend. On `/alerts`, the Delivery Channels box will switch from `Telegram not configured` to `Configured`.
 
+### 13. Portfolio Tracker & Shared Access Key (Phase 5)
+- **Optional Shared Access Key (`APP_ACCESS_KEY`)**:
+  - When `APP_ACCESS_KEY` is set in `.env`, all `/api/v1/alerts` and `/api/v1/portfolio` endpoints (reads and writes) require a matching `X-Access-Key` header verified with constant-time comparison (`hmac.compare_digest`). Public stock, screener, sector, and comparison endpoints remain unaffected.
+  - In the UI, HTTP `401` presents an **"Enter Access Key"** gate storing the key in `sessionStorage` with a **"Lock Private Data"** button to clear it.
+  - **Security Warning**: Leaving `APP_ACCESS_KEY` empty is intended strictly for local development. **Without `APP_ACCESS_KEY`, any publicly deployed instance exposes your alerts and portfolio holdings/transactions to anyone who visits the URL.**
+- **FIFO Lot Accounting & XIRR (`/portfolio`)**:
+  - Tracks holdings (`portfolio_holdings`) and dated buy/sell transactions with fees (`portfolio_transactions`), computing FIFO open lots, average cost, realized & unrealized P&L, day change, weights, and annualized XIRR via a bracketed `scipy.optimize.brentq` solver (returning `N/A` with reason when `< 2` flows, no sign change, or `< 30` days).
+- **Multi-Currency Valuation**:
+  - Never adds INR and USD silently — always shows separate per-currency totals. Offers an optional combined INR or USD view using the live `USD/INR` (`INR=X`) rate labeled with rate and timestamp (falling back to per-currency totals if FX is unavailable).
+- **Portfolio Risk, Allocation & Concentration**:
+  - Applies current weights to historical daily prices (6M / 1Y / 3Y) to compute annualized volatility, max drawdown, Sharpe ratio (market-aware risk-free rate), Beta vs `^NSEI`/`SPY`, 1-day 95% & 99% historical VaR, and pairwise correlation heatmap, clearly noting it uses current weights rather than historical transaction-weighted returns and reporting any excluded short-history holdings.
+  - Holding & sector allocation charts with configurable descriptive concentration notices (defaults: single stock > 25%, sector > 40%).
+- **Broker CSV Import Wizard**:
+  - In-memory parsing (uploaded files are never saved to disk) with auto-detection for **Zerodha** (`Instrument`, `Qty.`, `Avg. cost`), **Groww**, and **Generic** formats, editable column mapping, `.NS`/`.BO`/US ticker normalization, row-level validation, duplicate detection, user-selected purchase date, and explicit XIRR unreliability caveats for imported rows.
+- **Educational Mean-Variance Optimizer**:
+  - Optional SciPy SLSQP long-only Minimum-Variance and Maximum-Sharpe weights with a configurable per-stock weight cap (default 30%) and an Efficient Frontier chart plotting the current portfolio (`>= 3` holdings, `>= 60` trading days), accompanied by prominent warnings that historical estimates are highly sensitive to lookback windows and are not recommendations.
+- **Portable JSON Backup**: `GET /api/v1/portfolio/export` and `POST /api/v1/portfolio/import` (`merge` or `replace` mode with full FIFO validation).
+
 ---
 
 ## 🛠️ Technology Stack
@@ -302,8 +320,8 @@ The repository includes a ready-to-use [`render.yaml`](render.yaml) blueprint:
 
 ## 🧪 Testing Suite
 
-### Backend Unit & Integration Tests (115 Tests)
-Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring & earnings-quality flags, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, Phase 3 screener, and Phase 4 alerts (evaluator, crossing/cooldown/one-shot, market-hours gating, delivery & CRUD):
+### Backend Unit & Integration Tests (128 Tests)
+Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring & earnings-quality flags, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A shared access key, and Phase 5 portfolio tracker (FIFO lots, XIRR, multi-currency, risk/VaR, concentration, broker CSVs, SciPy optimizer, JSON backup):
 
 ```bash
 # Windows
@@ -313,8 +331,8 @@ Run the complete backend test suite covering mathematical indicator accuracy, fu
 pytest backend/tests -v
 ```
 
-### Frontend Unit & Component Tests (47 Tests — Vitest + RTL)
-Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener validation & CSV export, Phase 4 alerts validation/formatting, disclaimers, and interactive widgets:
+### Frontend Unit & Component Tests (52 Tests — Vitest + RTL)
+Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, Phase 3 screener, Phase 4 alerts, Part A access key helpers, Phase 5 portfolio helpers, disclaimers, and interactive widgets:
 
 ```bash
 cd frontend
@@ -366,6 +384,17 @@ All endpoints are versioned under `/api/v1`:
 | `POST` | `/alerts/events/read-all` | Mark all unread alert events as read |
 | `GET` | `/alerts/status` | Scheduler status, last/next cycle, active/unread counts, channel config |
 | `POST` | `/alerts/check-now` | Trigger an immediate alert evaluation cycle for testing |
+| `GET` | `/portfolio` | Per-currency & optional FX-converted portfolio summary + FIFO holdings |
+| `POST` | `/portfolio/transactions` | Record a buy/sell transaction with strict FIFO oversell validation |
+| `DELETE` | `/portfolio/transactions/{id}` | Delete a transaction (re-validating FIFO balance integrity) |
+| `DELETE` | `/portfolio/holdings/{id}` | Delete a holding and all its transactions |
+| `GET` | `/portfolio/risk` | Current-weight historical risk metrics (95%/99% VaR, Beta, correlations) |
+| `GET` | `/portfolio/allocation` | Holding & sector weights with configurable concentration notices |
+| `GET` | `/portfolio/optimize` | Educational SciPy min-variance, max-Sharpe & efficient frontier |
+| `POST` | `/portfolio/import/preview` | In-memory broker CSV parser & validator (Zerodha, Groww, Generic) |
+| `POST` | `/portfolio/import/commit` | Commit validated CSV preview rows as dated buy transactions |
+| `GET` | `/portfolio/export` | Export all holdings & transactions as portable JSON backup |
+| `POST` | `/portfolio/import` | Restore validated JSON backup (`merge` or `replace`) |
 | `POST` | `/backtest` | Signal Score strategy simulation vs Buy & Hold |
 | `GET` | `/watchlist` | Retrieve all saved watchlist assets with live prices and scores |
 | `POST` | `/watchlist` | Add a stock symbol to the watchlist |

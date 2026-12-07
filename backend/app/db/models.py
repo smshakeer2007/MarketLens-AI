@@ -1,5 +1,5 @@
 import datetime
-from sqlalchemy import Column, Integer, String, Float, DateTime, Text, JSON, Boolean, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Float, DateTime, Date, Text, JSON, Boolean, UniqueConstraint, ForeignKey
 from backend.app.db.database import Base
 
 class CachedPriceData(Base):
@@ -134,6 +134,33 @@ class AlertEvent(Base):
     trigger_values = Column(JSON, nullable=False, default=dict)
     read = Column(Boolean, index=True, nullable=False, default=False)
     delivery_status = Column(JSON, nullable=False, default=dict)
+
+
+class PortfolioHolding(Base):
+    __tablename__ = "portfolio_holdings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticker = Column(String(32), unique=True, index=True, nullable=False)
+    currency = Column(String(12), nullable=False, default="USD")
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow, nullable=False)
+
+
+class PortfolioTransaction(Base):
+    __tablename__ = "portfolio_transactions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    holding_id = Column(Integer, ForeignKey("portfolio_holdings.id", ondelete="CASCADE"), index=True, nullable=False)
+    tx_type = Column(String(16), nullable=False)  # "buy" | "sell"
+    tx_date = Column(Date, index=True, nullable=False)
+    quantity = Column(Float, nullable=False)
+    price = Column(Float, nullable=False)
+    fees = Column(Float, nullable=False, default=0.0)
+    note = Column(String(512), nullable=True)
+    source = Column(String(32), nullable=False, default="manual")  # "manual" | "csv_import" | "backup_import"
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
 
 
 

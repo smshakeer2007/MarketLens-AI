@@ -19,6 +19,38 @@ const API_BASE_URL =
   import.meta.env.VITE_API_URL ||
   (import.meta.env.DEV ? 'http://localhost:8000/api/v1' : 'https://marketlens-backend-abv8.onrender.com/api/v1');
 
+export const ACCESS_KEY_STORAGE_KEY = 'marketlens_access_key';
+export const ACCESS_KEY_REQUIRED_EVENT = 'marketlens:access-key-required';
+
+export const getStoredAccessKey = (): string => {
+  try {
+    return sessionStorage.getItem(ACCESS_KEY_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+};
+
+export const setStoredAccessKey = (key: string): void => {
+  try {
+    sessionStorage.setItem(ACCESS_KEY_STORAGE_KEY, key.trim());
+  } catch {
+    // ignore storage errors in restricted environments
+  }
+};
+
+export const clearStoredAccessKey = (): void => {
+  try {
+    sessionStorage.removeItem(ACCESS_KEY_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+};
+
+const isPrivateEndpoint = (url?: string): boolean => {
+  if (!url) return false;
+  return url.startsWith('/alerts') || url.startsWith('/portfolio');
+};
+
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 90000, // 90 seconds to allow Render cold start spin-up
@@ -26,6 +58,29 @@ export const apiClient = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+apiClient.interceptors.request.use((config) => {
+  if (isPrivateEndpoint(config.url)) {
+    const key = getStoredAccessKey();
+    if (key) {
+      config.headers = config.headers || {};
+      config.headers['X-Access-Key'] = key;
+    }
+  }
+  return config;
+});
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error?.response?.status === 401 && isPrivateEndpoint(error?.config?.url)) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(ACCESS_KEY_REQUIRED_EVENT));
+      }
+    }
+    return Promise.reject(error);
+  }
+);
 
 export const pingBackend = async (): Promise<boolean> => {
   try {

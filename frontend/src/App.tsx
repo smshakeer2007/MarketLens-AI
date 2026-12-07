@@ -31,6 +31,9 @@ const ScreenerPage = React.lazy(() =>
 const AlertsPage = React.lazy(() =>
   import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage }))
 );
+const PortfolioPage = React.lazy(() =>
+  import('./pages/PortfolioPage').then((m) => ({ default: m.PortfolioPage }))
+);
 
 const PageFallback: React.FC = () => (
   <div className="flex items-center justify-center min-h-[40vh] text-slate-400 text-sm animate-pulse">
@@ -74,6 +77,7 @@ export const App: React.FC = () => {
                   <Route path="/sectors" element={<SectorsPage />} />
                   <Route path="/screener" element={<ScreenerPage />} />
                   <Route path="/alerts" element={<AlertsPage />} />
+                  <Route path="/portfolio" element={<PortfolioPage />} />
                   <Route path="/methodology" element={<MethodologyPage />} />
                   {/* Fallback to stock detail */}
                   <Route path="*" element={<Navigate to="/stock/AAPL" replace />} />

@@ -219,6 +219,16 @@ export const Navbar: React.FC = () => {
                 Watchlist
               </button>
               <button
+                onClick={() => navigate('/portfolio')}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                  location.pathname === '/portfolio'
+                    ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Portfolio
+              </button>
+              <button
                 onClick={() => navigate('/methodology')}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
                   location.pathname === '/methodology'

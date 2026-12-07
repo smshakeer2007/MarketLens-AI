@@ -26,6 +26,7 @@ import {
   updateAlert,
 } from '../api/alerts';
 import { searchStocks } from '../api/client';
+import { AccessKeyGate } from '../components/AccessKeyGate';
 import type { AlertResponse, AlertType } from '../types/alerts';
 import type { StockSearchItem } from '../types';
 import {
@@ -56,7 +57,7 @@ function defaultParamsForType(alertType: AlertType, prefillPrice?: number): Reco
   }
 }
 
-export const AlertsPage: React.FC = () => {
+const AlertsContent: React.FC = () => {
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
@@ -880,3 +881,9 @@ export const AlertsPage: React.FC = () => {
     </div>
   );
 };
+
+export const AlertsPage: React.FC = () => (
+  <AccessKeyGate sectionName="Alerts">
+    <AlertsContent />
+  </AccessKeyGate>
+);
