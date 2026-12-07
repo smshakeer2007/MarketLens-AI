@@ -14,7 +14,28 @@ import time
 from collections import deque
 from typing import Deque, Dict, Optional, Tuple
 
+from fastapi import Request
+
 from backend.app.core.config import settings
+
+
+def resolve_client_ip(request: Request) -> str:
+    """
+    Resolve client IP safely:
+      - When TRUST_PROXY_HEADERS=true (behind Render / reverse proxy), use the left-most
+        entry in X-Forwarded-For.
+      - Otherwise (default for local dev), ignore X-Forwarded-For to prevent header spoofing
+        and use request.client.host.
+    """
+    if settings.TRUST_PROXY_HEADERS:
+        fwd = request.headers.get("x-forwarded-for")
+        if fwd:
+            leftmost = fwd.split(",")[0].strip()
+            if leftmost:
+                return leftmost
+    if request.client and request.client.host:
+        return request.client.host
+    return "127.0.0.1"
 
 EXPENSIVE_PATTERNS = [
     re.compile(r"/screener/refresh$"),

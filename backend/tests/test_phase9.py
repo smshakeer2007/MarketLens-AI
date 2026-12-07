@@ -170,7 +170,67 @@ class TestObservability:
                 assert "provider_health" in body
                 assert "scheduler" in body
                 assert "database" in body
+                assert "database_path" in body["database"]
+                assert "ephemeral_storage_warning" in body["database"]
                 assert "git_commit" in body
+
+    @pytest.mark.asyncio
+    async def test_proxy_headers_trusted_vs_untrusted_for_global_and_chat_limiters(self):
+        from backend.app.schemas.ai_layer import FactItem, FactsBundleResponse
+        from backend.app.services.ai_chat_service import ai_chat_service
+
+        bundle = FactsBundleResponse(
+            ticker="AAPL",
+            as_of="2026-12-07T08:00:00Z",
+            is_provisional=False,
+            facts={"price.current": FactItem(key="price.current", value=200.0, unit="USD", as_of="2026-12-07T08:00:00Z")},
+            news_headlines=[],
+            missing_keys=[],
+            disclaimer=settings.LEGAL_DISCLAIMER,
+        )
+
+        # 1. TRUST_PROXY_HEADERS=false -> spoofed X-Forwarded-For is IGNORED
+        global_rate_limiter.reset()
+        ai_chat_service.rate_limiter.reset()
+        try:
+            with (
+                patch.object(settings, "TRUST_PROXY_HEADERS", False),
+                patch.object(settings, "GLOBAL_RATE_LIMIT_PER_MINUTE", 2),
+                patch.object(settings, "EXPENSIVE_RATE_LIMIT_PER_MINUTE", 10),
+            ):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    r1 = await client.get("/api/v1/glossary", headers={"X-Forwarded-For": "198.51.100.1"})
+                    r2 = await client.get("/api/v1/glossary", headers={"X-Forwarded-For": "198.51.100.2"})
+                    r3 = await client.get("/api/v1/glossary", headers={"X-Forwarded-For": "198.51.100.3"})
+                assert r1.status_code == 200
+                assert r2.status_code == 200
+                assert r3.status_code == 429  # Same client.host bucket despite spoofed headers
+
+            # 2. TRUST_PROXY_HEADERS=true -> different forwarded IPs get separate buckets (both global & chat)
+            global_rate_limiter.reset()
+            ai_chat_service.rate_limiter.reset()
+            with (
+                patch.object(settings, "TRUST_PROXY_HEADERS", True),
+                patch.object(settings, "GLOBAL_RATE_LIMIT_PER_MINUTE", 20),
+                patch.object(settings, "EXPENSIVE_RATE_LIMIT_PER_MINUTE", 2),
+                patch.object(settings, "CHAT_RATE_LIMIT_PER_MINUTE", 2),
+                patch.object(settings, "GEMINI_API_KEY", ""),
+                patch("backend.app.services.ai_chat_service.facts_bundle_service.get_facts_bundle", new=AsyncMock(return_value=bundle)),
+            ):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    # IP A hits chat limit after 2 requests
+                    a1 = await client.post("/api/v1/stocks/AAPL/chat", json={"question": "Price?"}, headers={"X-Forwarded-For": "203.0.113.10, 10.0.0.1"})
+                    a2 = await client.post("/api/v1/stocks/AAPL/chat", json={"question": "Price?"}, headers={"X-Forwarded-For": "203.0.113.10, 10.0.0.1"})
+                    a3 = await client.post("/api/v1/stocks/AAPL/chat", json={"question": "Price?"}, headers={"X-Forwarded-For": "203.0.113.10, 10.0.0.1"})
+                    # IP B still has its own fresh bucket
+                    b1 = await client.post("/api/v1/stocks/AAPL/chat", json={"question": "Price?"}, headers={"X-Forwarded-For": "203.0.113.11, 10.0.0.1"})
+                assert a1.status_code == 200
+                assert a2.status_code == 200
+                assert a3.status_code == 429
+                assert b1.status_code == 200
+        finally:
+            global_rate_limiter.reset()
+            ai_chat_service.rate_limiter.reset()
 
 
 # ── 3. Data Provider Resilience (Stale Cache Fallback) ────────────────────────

@@ -14,6 +14,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.rate_limit import resolve_client_ip
 from backend.app.db.database import get_db
 from backend.app.schemas.ai_layer import (
     BullBearResponse,
@@ -35,15 +36,6 @@ from backend.app.services.news_trend_service import get_sentiment_trend
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-def _extract_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    if request.client and request.client.host:
-        return request.client.host
-    return "127.0.0.1"
 
 
 @router.get("/stocks/{ticker}/facts", response_model=FactsBundleResponse)
@@ -71,7 +63,7 @@ async def post_stock_chat(
     Ask a question about a stock, strictly grounded in its computed facts bundle.
     Server-side Gemini when GEMINI_API_KEY is configured, deterministic router fallback otherwise.
     """
-    client_ip = _extract_client_ip(request)
+    client_ip = resolve_client_ip(request)
     try:
         return await ai_chat_service.chat_about_stock(ticker, payload, client_ip=client_ip, db=db)
     except RateLimitExceededError as exc:

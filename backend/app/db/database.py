@@ -87,14 +87,42 @@ async def get_db_stats() -> Dict[str, Any]:
         pass
 
     db_size_bytes: int | None = None
+    database_path: str = settings.DATABASE_URL
+    ephemeral_storage_warning: bool = False
+    storage_note: str = "External or mounted database configured."
+
     if _is_sqlite and ":///" in settings.DATABASE_URL:
         path_part = settings.DATABASE_URL.split(":///", 1)[1].split("?", 1)[0]
-        if path_part and path_part != ":memory:" and os.path.exists(path_part):
-            db_size_bytes = os.path.getsize(path_part)
+        if path_part and path_part != ":memory:":
+            abs_path = os.path.abspath(path_part)
+            database_path = abs_path
+            if os.path.exists(abs_path):
+                db_size_bytes = os.path.getsize(abs_path)
+            cwd_abs = os.path.abspath(os.getcwd())
+            in_app_dir = abs_path.startswith(cwd_abs)
+            in_tmp = abs_path.startswith("/tmp") or "\\temp\\" in abs_path.lower()
+            is_render_ephemeral = bool(os.getenv("RENDER")) and not abs_path.startswith(("/var/data", "/data"))
+            if in_app_dir or in_tmp or is_render_ephemeral:
+                ephemeral_storage_warning = True
+                storage_note = (
+                    "SQLite file sits in local/ephemeral app storage and will be wiped on container redeploy "
+                    "(mount a persistent disk e.g. /var/data/marketlens.db or use regular JSON backup exports)."
+                )
+            else:
+                storage_note = f"SQLite file at {abs_path}"
+        elif path_part == ":memory:":
+            database_path = ":memory:"
+            ephemeral_storage_warning = True
+            storage_note = "In-memory SQLite database (non-persistent)."
+    elif not _is_sqlite:
+        database_path = settings.DATABASE_URL.split("@")[-1] if "@" in settings.DATABASE_URL else settings.DATABASE_URL
 
     return {
         "dialect": "sqlite" if _is_sqlite else settings.DATABASE_URL.split(":", 1)[0],
         "schema_version": schema_ver,
+        "database_path": database_path,
+        "ephemeral_storage_warning": ephemeral_storage_warning,
+        "storage_note": storage_note,
         "db_size_bytes": db_size_bytes,
         "row_counts": row_counts,
     }

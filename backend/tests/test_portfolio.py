@@ -1,6 +1,7 @@
 import pytest
 import pandas as pd
 import numpy as np
+from unittest.mock import AsyncMock, patch
 from httpx import AsyncClient, ASGITransport
 from backend.app.main import app
 from backend.app.services.portfolio_service import portfolio_service
@@ -52,19 +53,24 @@ def test_market_aware_risk_free_rate():
 
 @pytest.mark.asyncio
 async def test_backtest_indian_realistic_costs_and_benchmark():
-    # Backtest with Indian cost model on an Indian ticker
-    res = await backtester_service.run_backtest(
-        ticker="RELIANCE.NS",
-        range_val="6m",
-        initial_capital=50000.0,
-        cost_model="india_realistic"
-    )
+    df_stock = create_sample_df(180, trend="up")
+    df_bench = create_sample_df(180, trend="flat")
+
+    async def fake_hist(ticker, range_val="6m", interval="1d", db=None):
+        return df_bench.copy() if ticker.startswith("^") else df_stock.copy()
+
+    with patch("backend.app.services.data_service.data_service.get_history_df", side_effect=fake_hist):
+        res = await backtester_service.run_backtest(
+            ticker="RELIANCE.NS",
+            range_val="6m",
+            initial_capital=50000.0,
+            cost_model="india_realistic",
+        )
     assert res["summary"]["cost_model_used"] == "india_realistic"
     assert res["summary"]["benchmark_name"] == "NIFTY 50"
     assert "risk_free_rate_used" in res["summary"]
     assert res["summary"]["risk_free_rate_used"] == 6.75
     assert len(res["equity_curve"]) > 0
-    # Every equity point should have benchmark_equity field
     assert "benchmark_equity" in res["equity_curve"][0]
 
 def test_rolling_scores_and_backtest_logic():
@@ -113,8 +119,37 @@ async def test_watchlist_crud_endpoints():
 
 @pytest.mark.asyncio
 async def test_pdf_report_endpoint():
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        res = await ac.get("/api/v1/stocks/AAPL/report.pdf")
+    df_sample = create_sample_df(260, trend="up")
+    fake_info = {
+        "ticker": "AAPL",
+        "name": "Apple Inc.",
+        "exchange": "NMS",
+        "currency": "USD",
+        "current_price": float(df_sample["Close"].iloc[-1]),
+        "previous_close": float(df_sample["Close"].iloc[-2]),
+        "sector": "Technology",
+        "industry": "Consumer Electronics",
+        "market_cap": 3_000_000_000_000,
+    }
+    fake_fin = {
+        "ticker": "AAPL",
+        "info": {**fake_info, "trailingPE": 28.5, "forwardPE": 25.0, "priceToBook": 42.0, "returnOnEquity": 1.4},
+        "financials": {},
+        "quarterly_financials": {},
+        "balance_sheet": {},
+        "quarterly_balance_sheet": {},
+        "cashflow": {},
+        "quarterly_cashflow": {},
+        "last_refreshed": "2026-12-07T08:00:00Z",
+    }
+    with (
+        patch("backend.app.services.data_service.data_service.get_history_df", new=AsyncMock(return_value=df_sample)),
+        patch("backend.app.services.data_service.data_service.get_ticker_info", new=AsyncMock(return_value=fake_info)),
+        patch("backend.app.services.data_service.data_service.get_financial_statements", new=AsyncMock(return_value=fake_fin)),
+        patch("backend.app.services.data_service.data_service.get_news", new=AsyncMock(return_value=[])),
+    ):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            res = await ac.get("/api/v1/stocks/AAPL/report.pdf")
         assert res.status_code == 200
         assert res.headers["content-type"] == "application/pdf"
         assert len(res.content) > 1000

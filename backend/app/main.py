@@ -15,7 +15,7 @@ from backend.app.core.observability import (
     log_startup_config,
     request_id_var,
 )
-from backend.app.core.rate_limit import global_rate_limiter
+from backend.app.core.rate_limit import global_rate_limiter, resolve_client_ip
 from backend.app.core.security import require_access_key
 from backend.app.db.database import AsyncSessionLocal, check_db_ready, get_db_stats, init_db
 from backend.app.services.alert_service import alert_service
@@ -49,15 +49,6 @@ app = FastAPI(
 )
 
 
-def _client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    if request.client and request.client.host:
-        return request.client.host
-    return "127.0.0.1"
-
-
 @app.middleware("http")
 async def request_id_and_rate_limit_middleware(request: Request, call_next):
     req_id = (request.headers.get("x-request-id") or "").strip() or uuid.uuid4().hex[:12]
@@ -66,7 +57,7 @@ async def request_id_and_rate_limit_middleware(request: Request, call_next):
         # Skip rate limiting for CORS preflight OPTIONS and liveness/readiness probes
         if request.method != "OPTIONS":
             allowed, retry_after, reason = global_rate_limiter.check(
-                _client_ip(request), request.url.path
+                resolve_client_ip(request), request.url.path
             )
             if not allowed:
                 return JSONResponse(

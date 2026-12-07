@@ -1,4 +1,5 @@
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -122,6 +123,8 @@ class DataService:
 
         # 3. Fetch from provider with stale-cache fallback on failure
         try:
+            if settings.ENVIRONMENT.lower() != "production" and os.getenv("MARKETLENS_TEST_FORCE_PROVIDER_ERROR") == "1":
+                raise RuntimeError("Simulated provider failure (test hook)")
             df = await self.provider.get_history(ticker, range_val, interval)
             self._record_success()
         except Exception as exc:
@@ -193,6 +196,8 @@ class DataService:
 
         self.cache_misses += 1
         try:
+            if settings.ENVIRONMENT.lower() != "production" and os.getenv("MARKETLENS_TEST_FORCE_PROVIDER_ERROR") == "1":
+                raise RuntimeError("Simulated provider failure (test hook)")
             data = await self.provider.get_ticker_info(ticker)
             self._record_success()
             self._info_cache[key] = {"data": dict(data), "timestamp": now}

@@ -252,14 +252,18 @@ flowchart TD
   - Screener snapshots store `score_basis="completed"` by default alongside an optional `live_signal_score` provisional badge.
 - **Abuse Protection & Access Control**:
   - In-memory global per-IP rate limiter (`GLOBAL_RATE_LIMIT_PER_MINUTE=120`, `EXPENSIVE_RATE_LIMIT_PER_MINUTE=10` for `/screener/refresh`, `/backtest/*`, `/portfolio/optimize`, `/stocks/*/chat|facts|report.pdf`), returning HTTP `429` with `Retry-After` while skipping `/health` and `/health/ready`.
+  - **Proxy Client IP Resolution (`TRUST_PROXY_HEADERS`)**: Defaults to `false` for local dev (ignoring spoofable `X-Forwarded-For` headers). Set `TRUST_PROXY_HEADERS=true` behind Render/nginx and run Uvicorn with `--proxy-headers --forwarded-allow-ips='*'` (configured in `render.yaml`) so both the global and chat rate limiters use the real client IP.
   - CORS locked down via `ALLOWED_ORIGINS` (wildcard `*` stripped when `ENVIRONMENT=production`); request caps on CSV uploads (`2 MiB`), compare (`8` tickers), basket (`50` tickers), and duplicate concurrent job guards (`409 Conflict`).
   - `APP_ACCESS_KEY` (`X-Access-Key`) protects `/alerts`, `/portfolio`, `/screener/refresh`, `/exports/portfolio`, and `/admin/status`.
 - **Observability & Data Provider Resilience**:
-  - `X-Request-ID` header on every request/response, optional JSON logs (`LOG_FORMAT=json`), automatic secret redaction in logs, `/health` (liveness), `/health/ready` (DB + scheduler), and protected `/admin/status` (+ `/status` UI page).
+  - `X-Request-ID` header on every request/response, optional JSON logs (`LOG_FORMAT=json`), automatic secret redaction in logs, `/health` (liveness), `/health/ready` (DB + scheduler), and protected `/admin/status` (+ `/status` UI page, including `database_path` and `ephemeral_storage_warning`).
   - Automatic stale-cache fallback (`is_stale=True` + `as_of`) when Yahoo Finance fails, surfaced with a visible banner in the UI.
 - **Versioned DB Migrations & Database Portability**:
   - Env-driven `DATABASE_URL` with ordered, idempotent `schema_version` migrations (`backend/app/db/migrations.py`).
-  - **PostgreSQL & Ephemeral-Disk Caveats**: PostgreSQL support is **untested** in this environment (SQLite is the tested default). On free hosting tiers (such as Render Free), local SQLite files are wiped on redeploy or spin-down — use `GET /api/v1/portfolio/export` JSON backups regularly.
+  - **Hosting Persistence Settings (Important)**: On free hosting tiers (such as Render Free), local SQLite files live in ephemeral container storage and are wiped on redeploy or spin-down. For persistence, either:
+    1. Attach a persistent disk in `render.yaml` mounted at `/var/data` (`mountPath: /var/data`, `sizeGB: 1`, requires a paid Render plan) and set `DATABASE_URL=sqlite+aiosqlite:////var/data/marketlens.db`, **or**
+    2. Point `DATABASE_URL` to an external database (PostgreSQL support is **untested** in this environment; SQLite is the tested default).
+    Until persistent storage is configured, use the in-app **"Download backup"** JSON export (reminded automatically after 7 days on `/portfolio` and `/alerts`).
 - **Sanitized CSV & Excel (`.xlsx`) Exports**:
   - Downloadable CSV and `.xlsx` reports for Screener, Backtest (Trade Ledger + Monthly Returns), Portfolio (Holdings + Transactions, access-key protected), and Fundamentals ratios, with formula-injection sanitization (`=`, `+`, `-`, `@` prefixed with `'`).
 - **Frontend Polish, Accessibility & PWA**:

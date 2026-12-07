@@ -5,17 +5,27 @@ services:
     region: oregon
     plan: free
     buildCommand: "pip install -r backend/requirements.txt"
-    startCommand: "uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT"
+    startCommand: "uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'"
     healthCheckPath: /health
+    # Note: Free plan does not support persistent disks — SQLite data resets on redeploy/spin-down.
+    # For persistence on a paid Render plan, attach a disk and set DATABASE_URL:
+    # disk:
+    #   name: marketlens-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.10
       - key: ENVIRONMENT
         value: production
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
       - key: LOG_FORMAT
         value: json
       - key: ALLOWED_ORIGINS
         value: "https://smshakeer2007.github.io"
+      # - key: DATABASE_URL
+      #   value: "sqlite+aiosqlite:////var/data/marketlens.db"
       - key: APP_ACCESS_KEY
         sync: false
       - key: GEMINI_API_KEY

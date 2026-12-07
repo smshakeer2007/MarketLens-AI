@@ -87,6 +87,7 @@ class Settings(BaseSettings):
     CHAT_MAX_OUTPUT_CHARS: int = int(os.getenv("CHAT_MAX_OUTPUT_CHARS", "1400"))
 
     # Phase 9 Global & Expensive-Endpoint Rate Limiting + Request Caps
+    TRUST_PROXY_HEADERS: bool = os.getenv("TRUST_PROXY_HEADERS", "false").lower() in ("1", "true", "yes")
     RATE_LIMIT_ENABLED: bool = os.getenv("RATE_LIMIT_ENABLED", "true").lower() in ("1", "true", "yes")
     GLOBAL_RATE_LIMIT_PER_MINUTE: int = int(os.getenv("GLOBAL_RATE_LIMIT_PER_MINUTE", "120"))
     EXPENSIVE_RATE_LIMIT_PER_MINUTE: int = int(os.getenv("EXPENSIVE_RATE_LIMIT_PER_MINUTE", "10"))

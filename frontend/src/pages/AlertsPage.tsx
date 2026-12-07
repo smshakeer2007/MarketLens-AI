@@ -27,6 +27,7 @@ import {
 } from '../api/alerts';
 import { searchStocks } from '../api/client';
 import { AccessKeyGate } from '../components/AccessKeyGate';
+import { BackupReminderBanner } from '../components/BackupReminderBanner';
 import type { AlertResponse, AlertType } from '../types/alerts';
 import type { StockSearchItem } from '../types';
 import {
@@ -341,6 +342,7 @@ const AlertsContent: React.FC = () => {
       </div>
 
       {/* Honesty Notes Banner */}
+      <BackupReminderBanner />
       <div className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
         <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
         <div className="space-y-1">

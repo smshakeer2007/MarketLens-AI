@@ -33,7 +33,9 @@ import {
   YAxis,
 } from 'recharts';
 import { AccessKeyGate } from '../components/AccessKeyGate';
+import { BackupReminderBanner } from '../components/BackupReminderBanner';
 import { downloadPortfolioExport } from '../api/exports';
+import { recordBackupExport } from '../utils/backupReminder';
 import { searchStocks } from '../api/client';
 import {
   addPortfolioTransaction,
@@ -304,6 +306,7 @@ const PortfolioContent: React.FC = () => {
       a.click();
       URL.revokeObjectURL(url);
       setBackupMsg(`Exported ${payload.holdings.length} holding(s) to JSON.`);
+      recordBackupExport();
     } catch {
       setBackupMsg('Failed to export portfolio backup.');
     }
@@ -405,6 +408,7 @@ const PortfolioContent: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      <BackupReminderBanner />
       {/* Header + Combined Currency Selector + Backup */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>

@@ -4,7 +4,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { StaleDataBanner } from '../components/StaleDataBanner';
+import { BackupReminderBanner } from '../components/BackupReminderBanner';
 import { getAlertEvaluationBasis } from '../utils/alertsUtils';
+import {
+  LAST_BACKUP_EXPORT_KEY,
+  isBackupReminderDue,
+  recordBackupExport,
+} from '../utils/backupReminder';
 
 function ExplodingComponent(): never {
   throw new Error('Simulated UI crash');
@@ -52,5 +58,25 @@ describe('Phase 9 Frontend Polish & Part A Alert Basis', () => {
     expect(getAlertEvaluationBasis('price_above').isCompletedBars).toBe(false);
     expect(getAlertEvaluationBasis('price_above').label).toBe('Live price');
     expect(getAlertEvaluationBasis('week52_high_touch').label).toBe('Live price');
+  });
+
+  it('tracks 7-day backup reminder in localStorage and renders BackupReminderBanner when due', () => {
+    window.localStorage.clear();
+    expect(isBackupReminderDue()).toBe(true);
+
+    const oldIso = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+    window.localStorage.setItem(LAST_BACKUP_EXPORT_KEY, oldIso);
+    expect(isBackupReminderDue()).toBe(true);
+
+    const { rerender } = render(<BackupReminderBanner />);
+    expect(screen.getByRole('button', { name: /Download backup/i })).toBeInTheDocument();
+
+    recordBackupExport();
+    expect(isBackupReminderDue()).toBe(false);
+
+    // Unmount/remount fresh component after backup recorded -> hidden
+    rerender(<div />);
+    render(<BackupReminderBanner />);
+    expect(screen.queryByRole('button', { name: /Download backup/i })).toBeNull();
   });
 });

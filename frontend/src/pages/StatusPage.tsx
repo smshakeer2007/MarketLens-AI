@@ -39,6 +39,9 @@ interface AdminStatusResponse {
   database: {
     dialect: string;
     schema_version: number;
+    database_path?: string;
+    ephemeral_storage_warning?: boolean;
+    storage_note?: string;
     db_size_bytes: number | null;
     row_counts: Record<string, number>;
   };
@@ -146,15 +149,28 @@ const StatusContent: React.FC = () => {
 
         {/* Database */}
         <div className="md:col-span-2 bg-white dark:bg-fintech-card rounded-2xl border border-slate-200 dark:border-fintech-cardBorder p-5 space-y-3 text-xs">
-          <div className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-            <Database className="w-4 h-4 text-purple-500" />
-            Database ({data.database.dialect} &bull; schema v{data.database.schema_version})
-            {data.database.db_size_bytes !== null && (
-              <span className="text-xs font-normal text-slate-400">
-                ({(data.database.db_size_bytes / 1024).toFixed(1)} KB)
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+              <Database className="w-4 h-4 text-purple-500" />
+              Database ({data.database.dialect} &bull; schema v{data.database.schema_version})
+              {data.database.db_size_bytes !== null && (
+                <span className="text-xs font-normal text-slate-400">
+                  ({(data.database.db_size_bytes / 1024).toFixed(1)} KB)
+                </span>
+              )}
+            </div>
+            {data.database.ephemeral_storage_warning && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30">
+                Ephemeral Storage Warning
               </span>
             )}
           </div>
+          {data.database.database_path && (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-all">
+              Path: {data.database.database_path}
+              {data.database.storage_note ? ` — ${data.database.storage_note}` : ''}
+            </p>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {Object.entries(data.database.row_counts).map(([tbl, cnt]) => (
               <div key={tbl} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800">
