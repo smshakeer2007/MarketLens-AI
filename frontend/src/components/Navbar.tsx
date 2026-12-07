@@ -218,6 +218,16 @@ export const Navbar: React.FC = () => {
               >
                 Methodology
               </button>
+              <button
+                onClick={() => navigate('/sectors')}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                  location.pathname === '/sectors'
+                    ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Sectors
+              </button>
             </nav>
 
             {/* Dark / Light Toggle */}

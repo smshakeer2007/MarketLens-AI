@@ -144,6 +144,13 @@ flowchart TD
 - **Combined Verdict (Technical + Fundamental)**: Non-prescriptive 2D quadrant classification (Quality Compounder, Quality on Pullback, Speculative Momentum, Fundamental & Technical Distress, Neutral / Mixed Quality) with visible mathematical thresholds and educational disclaimers.
 - **Extended PDF Research Reports**: Automatically generates Section 5 ("Fundamental Analysis & Valuation Intelligence") in the exported institutional PDF report.
 
+### 10. Peers, Sector Heatmap & Relative Strength (Phase 2)
+- **Curated Peer Selection (`backend/app/data/peer_map.json`)**: Editable sector/industry peer map covering Indian NSE and US equities (e.g., Indian bearings/auto-parts, private & PSU banks, IT services, autos, pharma, US mega-cap tech/semis). Auto-selects peers by market, sector, and industry without fabricating matches — tickers with no curated match show `"No curated peers available"`. Users can toggle curated peers and add or remove custom tickers directly in the UI (`PeerSelector` on the stock detail page).
+- **Side-by-Side Fundamentals Comparison (`/compare`)**: Adds a 14-metric fundamentals table (Valuation: Trailing/Forward P/E, P/B, EV/EBITDA; Profitability: ROE, ROCE, Net/Gross Margin; Growth: Revenue/EPS YoY; Leverage & Quality: D/E, Current Ratio, Piotroski F-Score) alongside the existing risk & correlation engine. Reuses the 24-hour `data_service` fundamentals cache with bounded concurrency (max 5 simultaneous fetches). Marks non-applicable financial-sector cells and missing fields explicitly as `"Not available"` / `"N/A"`.
+- **Sector Performance Heatmap (`/sectors`)**: Color-coded 1M / 3M / 6M / 1Y return heatmap for verified Indian NSE sector indices (`NIFTY IT`, `Bank`, `Auto`, `FMCG`, `Pharma`, `Metal`, `Energy`, `Realty`, `Infra`) and US sector ETFs (`XLK`, `XLF`, `XLE`, `XLV`, `XLY`, `XLP`, `XLI`, `XLU`, `XLB`, `XLRE`, `XLC`). Displays live refresh timestamps, clickable rows, and educational disclaimers (`^CNXMEDIA` was dropped after live verification showed no yfinance data).
+- **Relative Strength Analysis (Stock Detail -> Fundamentals Tab)**: Interactive Recharts chart plotting stock/benchmark relative strength rebased to 100 vs `^NSEI` (Indian equities) or `SPY` (US equities), plus an optional toggleable overlay vs the stock's mapped sector index across 6M / 1Y / 2Y windows. Includes a strictly grounded 3-month plain-text summary derived solely from the computed RS figures.
+- **Data Honesty Guarantees**: FII/DII/promoter pledging remain explicitly marked `"Not available from current data source"`, and historical valuation percentiles are labeled approximate (derived from historical prices and trailing EPS, not point-in-time historical P/E).
+
 ---
 
 ## 🛠️ Technology Stack
@@ -250,23 +257,23 @@ The repository includes a ready-to-use [`render.yaml`](render.yaml) blueprint:
 
 ## 🧪 Testing Suite
 
-### Backend Unit & Integration Tests (27 Tests)
-Run the complete backend test suite covering mathematical indicator accuracy, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, and watchlist CRUD:
+### Backend Unit & Integration Tests (67 Tests)
+Run the complete backend test suite covering mathematical indicator accuracy, fundamental scoring, no-leakage time-series validation, ARIMA/LSTM forecasters, risk engine, watchlist CRUD, and Phase 2 calculations (peers, sector returns, relative strength, comparison table assembly):
 
 ```bash
 # Windows
-& "backend\venv\Scripts\python.exe" -m pytest backend/tests -v
+& "backend\.venv\Scripts\python.exe" -m pytest backend/tests -v
 
 # Linux/macOS
 pytest backend/tests -v
 ```
 
-### Frontend Component Tests (Vitest + RTL)
-Run frontend unit tests validating UI rendering, disclaimers, and interactive widgets:
+### Frontend Unit & Component Tests (36 Tests — Vitest + RTL)
+Run frontend unit tests validating formatters, fundamental rules, Phase 2 calculations, disclaimers, and interactive widgets:
 
 ```bash
 cd frontend
-npm run test
+npm test
 ```
 
 ### Production Build Verification
@@ -291,8 +298,13 @@ All endpoints are versioned under `/api/v1`:
 | `POST` | `/stocks/{ticker}/predict` | Machine learning price forecast with confidence intervals |
 | `GET` | `/stocks/{ticker}/sentiment` | News headline sentiment polarity scores and distribution |
 | `GET` | `/stocks/{ticker}/insights` | Strictly grounded AI executive summary and catalysts |
+| `GET` | `/stocks/{ticker}/fundamentals` | Fundamental ratios, 4-year trends, Piotroski, Altman Z'', 4-pillar score |
+| `GET` | `/stocks/{ticker}/relative-strength` | Rebased RS series vs benchmark (`^NSEI`/`SPY`) and mapped sector index |
+| `GET` | `/peers/{ticker}` | Curated sector/industry peer list from `peer_map.json` |
+| `GET` | `/sectors/heatmap` | 1M / 3M / 6M / 1Y return heatmap for Indian NSE indices and US sector ETFs |
 | `GET` | `/stocks/{ticker}/report.pdf` | Downloadable institutional research report PDF |
 | `POST` | `/compare` | Multi-asset normalized returns and Pearson correlation matrix |
+| `POST` | `/compare/fundamentals` | Concurrent side-by-side fundamental metrics table for 2–8 tickers |
 | `POST` | `/backtest` | Signal Score strategy simulation vs Buy & Hold |
 | `GET` | `/watchlist` | Retrieve all saved watchlist assets with live prices and scores |
 | `POST` | `/watchlist` | Add a stock symbol to the watchlist |

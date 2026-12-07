@@ -1,0 +1,29 @@
+{
+  "_comment": "Curated sector index tickers for heatmap. Each entry verified against yfinance.",
+  "_version": "2026-11",
+
+  "india": [
+    { "ticker": "^CNXIT",    "label": "NIFTY IT",        "sector": "Technology" },
+    { "ticker": "^NSEBANK",  "label": "NIFTY Bank",      "sector": "Financial Services" },
+    { "ticker": "^CNXAUTO",  "label": "NIFTY Auto",      "sector": "Consumer Cyclical" },
+    { "ticker": "^CNXFMCG",  "label": "NIFTY FMCG",     "sector": "Consumer Defensive" },
+    { "ticker": "^CNXPHARMA","label": "NIFTY Pharma",    "sector": "Healthcare" },
+    { "ticker": "^CNXMETAL", "label": "NIFTY Metal",     "sector": "Basic Materials" },
+    { "ticker": "^CNXENERGY","label": "NIFTY Energy",    "sector": "Energy" },
+    { "ticker": "^CNXREALTY","label": "NIFTY Realty",    "sector": "Real Estate" },
+    { "ticker": "^CNXINFRA", "label": "NIFTY Infra",     "sector": "Industrials" }
+  ],
+  "us": [
+    { "ticker": "XLK",  "label": "Technology (XLK)",         "sector": "Technology" },
+    { "ticker": "XLF",  "label": "Financials (XLF)",         "sector": "Financial Services" },
+    { "ticker": "XLE",  "label": "Energy (XLE)",             "sector": "Energy" },
+    { "ticker": "XLV",  "label": "Healthcare (XLV)",         "sector": "Healthcare" },
+    { "ticker": "XLY",  "label": "Consumer Discret. (XLY)",  "sector": "Consumer Cyclical" },
+    { "ticker": "XLP",  "label": "Consumer Staples (XLP)",   "sector": "Consumer Defensive" },
+    { "ticker": "XLI",  "label": "Industrials (XLI)",        "sector": "Industrials" },
+    { "ticker": "XLU",  "label": "Utilities (XLU)",          "sector": "Utilities" },
+    { "ticker": "XLB",  "label": "Materials (XLB)",          "sector": "Basic Materials" },
+    { "ticker": "XLRE", "label": "Real Estate (XLRE)",       "sector": "Real Estate" },
+    { "ticker": "XLC",  "label": "Comm. Services (XLC)",     "sector": "Communication Services" }
+  ]
+}

@@ -60,20 +60,32 @@ class FundamentalService:
         """
         if not stmt_dict:
             return {}
+
+        def _parse_row(row_data: Dict[str, Any]) -> Dict[str, Optional[float]]:
+            res: Dict[str, Optional[float]] = {}
+            for d_str, v in row_data.items():
+                try:
+                    if v is not None and not (isinstance(v, float) and math.isnan(v)):
+                        res[d_str] = float(v)
+                    else:
+                        res[d_str] = None
+                except (ValueError, TypeError):
+                    res[d_str] = None
+            return res
+
+        # Pass 1: exact case-insensitive match
         for name in possible_names:
+            target = name.lower()
             for key, row_data in stmt_dict.items():
-                if name.lower() == key.lower() or name.lower() in key.lower():
-                    # Parse values
-                    res = {}
-                    for d_str, v in row_data.items():
-                        try:
-                            if v is not None and not (isinstance(v, float) and math.isnan(v)):
-                                res[d_str] = float(v)
-                            else:
-                                res[d_str] = None
-                        except (ValueError, TypeError):
-                            res[d_str] = None
-                    return res
+                if key.lower() == target:
+                    return _parse_row(row_data)
+
+        # Pass 2: substring fallback when no exact match exists
+        for name in possible_names:
+            target = name.lower()
+            for key, row_data in stmt_dict.items():
+                if target in key.lower():
+                    return _parse_row(row_data)
         return {}
 
     @classmethod

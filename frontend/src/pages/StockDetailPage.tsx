@@ -10,6 +10,8 @@ import { TrendAnalysisPanel } from '../components/TrendAnalysisPanel';
 import { ForecastPanel } from '../components/ForecastPanel';
 import { AIInsightsPanel } from '../components/AIInsightsPanel';
 import { NewsSentimentPanel } from '../components/NewsSentimentPanel';
+import { RelativeStrengthChart } from '../components/RelativeStrengthChart';
+import { PeerSelector } from '../components/PeerSelector';
 // FundamentalsTab is Recharts-heavy — load it lazily on demand
 const FundamentalsTab = React.lazy(() =>
   import('../components/FundamentalsTab').then((m) => ({ default: m.FundamentalsTab }))
@@ -25,6 +27,7 @@ export const StockDetailPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'overview' | 'technicals' | 'fundamentals' | 'forecast' | 'insights' | 'news'>('overview');
   const [selectedRange, setSelectedRange] = useState('1y');
+  const [selectedPeers, setSelectedPeers] = useState<string[]>([]);
 
   // Queries
   const {
@@ -327,10 +330,25 @@ export const StockDetailPage: React.FC = () => {
 
           {/* Tab: Fundamentals & Valuation View */}
           {activeTab === 'fundamentals' && (
-            <div>
+            <div className="space-y-6">
               <Suspense fallback={<div className="flex items-center justify-center min-h-[40vh] text-slate-400 text-sm animate-pulse">Loading Fundamentals…</div>}>
                 <FundamentalsTab ticker={ticker} />
               </Suspense>
+
+              {/* Relative Strength Chart */}
+              <RelativeStrengthChart
+                ticker={ticker}
+                sector={info?.sector}
+              />
+
+              {/* Peer Selector */}
+              <PeerSelector
+                ticker={ticker}
+                sector={info?.sector}
+                industry={info?.industry}
+                selectedPeers={selectedPeers}
+                onPeersChange={setSelectedPeers}
+              />
             </div>
           )}
 

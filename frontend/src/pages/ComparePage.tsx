@@ -19,6 +19,8 @@ import {
   ExternalLink 
 } from 'lucide-react';
 import { compareStocks } from '../api/client';
+import { compareFundamentals } from '../api/phase2';
+import { FundamentalsCompareTable } from '../components/FundamentalsCompareTable';
 import type { CompareResponse } from '../types';
 import { formatPrice } from '../utils/formatters';
 
@@ -41,11 +43,19 @@ export const ComparePage: React.FC = () => {
   const [tickers, setTickers] = useState<string[]>(['AAPL', 'MSFT', 'NVDA']);
   const [inputTicker, setInputTicker] = useState('');
   const [range, setRange] = useState('1y');
+  const [showFundamentals, setShowFundamentals] = useState(false);
 
   const { data, isLoading, isError, error, refetch } = useQuery<CompareResponse>({
     queryKey: ['compare', tickers, range],
     queryFn: () => compareStocks(tickers, range),
     enabled: tickers.length >= 2,
+  });
+
+  const { data: fundData, isLoading: fundLoading, isError: fundError } = useQuery({
+    queryKey: ['compareFundamentals', tickers],
+    queryFn: () => compareFundamentals(tickers),
+    enabled: showFundamentals && tickers.length >= 2,
+    staleTime: 1000 * 60 * 60 * 24,
   });
 
   const handleAddTicker = (e: React.FormEvent) => {
@@ -406,6 +416,48 @@ export const ComparePage: React.FC = () => {
             </div>
           </div>
         </>
+      )}
+
+      {/* ── Fundamentals Comparison Table ──────────────────────────────────── */}
+      {tickers.length >= 2 && (
+        <div className="bg-white dark:bg-fintech-card p-6 rounded-2xl border border-slate-200 dark:border-fintech-cardBorder shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="font-bold text-slate-900 dark:text-white text-sm">Fundamentals Comparison</h3>
+            <button
+              onClick={() => setShowFundamentals(v => !v)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition ${
+                showFundamentals
+                  ? 'bg-blue-600 border-blue-600 text-white'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              {showFundamentals ? 'Hide' : 'Show Fundamentals'}
+            </button>
+          </div>
+
+          {showFundamentals && (
+            <>
+              {fundLoading && (
+                <div className="flex items-center justify-center h-24 text-slate-400 text-sm animate-pulse">
+                  Loading fundamentals…
+                </div>
+              )}
+              {fundError && (
+                <div className="flex items-center gap-2 text-xs text-red-500 p-3">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  Could not load fundamentals for one or more tickers.
+                </div>
+              )}
+              {fundData && (
+                <FundamentalsCompareTable
+                  rows={fundData.rows}
+                  disclaimer={fundData.disclaimer}
+                  lastRefreshed={fundData.last_refreshed}
+                />
+              )}
+            </>
+          )}
+        </div>
       )}
     </div>
   );
