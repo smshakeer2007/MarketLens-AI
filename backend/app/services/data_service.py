@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -28,6 +29,8 @@ class DataService:
         self.provider = provider or YFinanceProvider()
         self._memory_cache: Dict[str, Dict[str, Any]] = {}
         self._info_cache: Dict[str, Dict[str, Any]] = {}
+        self._inflight_history: Dict[str, asyncio.Future] = {}
+        self._inflight_info: Dict[str, asyncio.Future] = {}
 
         # Provider & cache telemetry for /admin/status
         self.cache_hits: int = 0
@@ -121,13 +124,29 @@ class DataService:
 
         self.cache_misses += 1
 
-        # 3. Fetch from provider with stale-cache fallback on failure
+        # 3. Coalesce concurrent identical history fetches (singleflight) with bounded timeout
+        inflight = self._inflight_history.get(cache_key)
+        if inflight is not None and not inflight.done():
+            df = (await asyncio.shield(inflight)).copy()
+            df.attrs["is_stale"] = False
+            df.attrs["as_of"] = _iso_utc(datetime.utcnow())
+            return df
+
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future = loop.create_future()
+        fut.add_done_callback(lambda f: f.exception() if not f.cancelled() else None)
+        self._inflight_history[cache_key] = fut
+
         try:
             if settings.ENVIRONMENT.lower() != "production" and os.getenv("MARKETLENS_TEST_FORCE_PROVIDER_ERROR") == "1":
                 raise RuntimeError("Simulated provider failure (test hook)")
-            df = await self.provider.get_history(ticker, range_val, interval)
+            df = await asyncio.wait_for(self.provider.get_history(ticker, range_val, interval), timeout=15.0)
             self._record_success()
+            if not fut.done():
+                fut.set_result(df)
         except Exception as exc:
+            if not fut.done():
+                fut.set_exception(exc)
             self._record_error(exc)
             logger.warning("Provider get_history failed for %s (%s); checking stale cache", ticker, exc)
             if expired_mem_entry is not None:
@@ -142,6 +161,9 @@ class DataService:
                 stale_df.attrs["as_of"] = _iso_utc(expired_db_row.updated_at)
                 return stale_df
             raise
+        finally:
+            if self._inflight_history.get(cache_key) is fut:
+                self._inflight_history.pop(cache_key, None)
 
         # 4. Save to in-memory cache
         self._memory_cache[cache_key] = {"df": df, "timestamp": now}
@@ -187,7 +209,7 @@ class DataService:
         key = ticker.strip().upper()
         now = datetime.utcnow()
         cached = self._info_cache.get(key)
-        if cached and (now - cached["timestamp"]) < timedelta(seconds=60):
+        if cached and (now - cached["timestamp"]) < timedelta(seconds=180):
             self.cache_hits += 1
             res = dict(cached["data"])
             res["is_stale"] = False
@@ -195,17 +217,34 @@ class DataService:
             return res
 
         self.cache_misses += 1
+        inflight = self._inflight_info.get(key)
+        if inflight is not None and not inflight.done():
+            data = await asyncio.shield(inflight)
+            res = dict(data)
+            res["is_stale"] = False
+            res["as_of"] = _iso_utc(datetime.utcnow())
+            return res
+
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future = loop.create_future()
+        fut.add_done_callback(lambda f: f.exception() if not f.cancelled() else None)
+        self._inflight_info[key] = fut
+
         try:
             if settings.ENVIRONMENT.lower() != "production" and os.getenv("MARKETLENS_TEST_FORCE_PROVIDER_ERROR") == "1":
                 raise RuntimeError("Simulated provider failure (test hook)")
-            data = await self.provider.get_ticker_info(ticker)
+            data = await asyncio.wait_for(self.provider.get_ticker_info(ticker), timeout=15.0)
             self._record_success()
+            if not fut.done():
+                fut.set_result(data)
             self._info_cache[key] = {"data": dict(data), "timestamp": now}
             res = dict(data)
             res["is_stale"] = False
             res["as_of"] = _iso_utc(now)
             return res
         except Exception as exc:
+            if not fut.done():
+                fut.set_exception(exc)
             self._record_error(exc)
             logger.warning("Provider get_ticker_info failed for %s (%s); checking stale cache", ticker, exc)
             if cached is not None:
@@ -214,6 +253,9 @@ class DataService:
                 res["as_of"] = _iso_utc(cached["timestamp"])
                 return res
             raise
+        finally:
+            if self._inflight_info.get(key) is fut:
+                self._inflight_info.pop(key, None)
 
     async def search_tickers(self, query: str) -> List[Dict[str, Any]]:
         try:

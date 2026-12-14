@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from typing import List, Dict, Any
 import pandas as pd
 import yfinance as yf
@@ -92,8 +93,8 @@ class YFinanceProvider(BaseDataProvider):
         return candidates
 
     @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=1, max=6),
+        stop=stop_after_attempt(2),
+        wait=wait_exponential(multiplier=0.5, min=0.5, max=2),
         retry=retry_if_exception_type(Exception),
         reraise=True
     )
@@ -161,13 +162,22 @@ class YFinanceProvider(BaseDataProvider):
         clean_ticker = self._normalize_ticker(ticker)
         t = yf.Ticker(clean_ticker)
 
-        # Fast info provides reliable, instantaneous fundamental stats
+        # Fast info provides reliable, lightweight price & range stats
         fast = getattr(t, "fast_info", None)
-        info = {}
-        try:
-            info = t.info or {}
-        except Exception as e:
-            logger.warning(f"Could not load extended info for {clean_ticker}: {e}")
+        info: Dict[str, Any] = {}
+
+        # t.info calls Yahoo quoteSummary which can hang/rate-limit on cloud IPs; cap at 4s
+        def _load_extended_info() -> Dict[str, Any]:
+            return t.info or {}
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            fut = pool.submit(_load_extended_info)
+            try:
+                info = fut.result(timeout=4.0)
+            except FuturesTimeoutError:
+                logger.warning(f"Timed out loading extended info for {clean_ticker}; using fast_info")
+            except Exception as e:
+                logger.warning(f"Could not load extended info for {clean_ticker}: {e}")
 
         # Aggregate reliable metrics
         last_price = None
@@ -178,12 +188,15 @@ class YFinanceProvider(BaseDataProvider):
         currency = "USD"
 
         if fast:
-            last_price = getattr(fast, "last_price", None)
-            prev_close = getattr(fast, "previous_close", None)
-            market_cap = getattr(fast, "market_cap", None)
-            year_high = getattr(fast, "year_high", None)
-            year_low = getattr(fast, "year_low", None)
-            currency = getattr(fast, "currency", "USD")
+            try:
+                last_price = getattr(fast, "last_price", None)
+                prev_close = getattr(fast, "previous_close", None)
+                market_cap = getattr(fast, "market_cap", None)
+                year_high = getattr(fast, "year_high", None)
+                year_low = getattr(fast, "year_low", None)
+                currency = getattr(fast, "currency", "USD")
+            except Exception as e:
+                logger.debug(f"fast_info lookup failed for {clean_ticker}: {e}")
 
         # Fallback to info dict
         if last_price is None:
@@ -199,15 +212,16 @@ class YFinanceProvider(BaseDataProvider):
         if not currency or currency == "USD":
             currency = info.get("currency", "USD")
 
-        # Fallback to alternative exchange if price is missing or info is completely bare
-        if last_price is None or not info:
+        # Fallback to alternative exchange ONLY if price is missing (do not retry just because extended info timed out)
+        if last_price is None:
             for alt_ticker in self._get_fallback_candidates(clean_ticker):
                 try:
                     alt_t = yf.Ticker(alt_ticker)
                     alt_fast = getattr(alt_t, "fast_info", None)
-                    alt_info = alt_t.info or {}
                     alt_price = getattr(alt_fast, "last_price", None) if alt_fast else None
+                    alt_info: Dict[str, Any] = {}
                     if alt_price is None:
+                        alt_info = alt_t.info or {}
                         alt_price = alt_info.get("currentPrice") or alt_info.get("regularMarketPrice")
                     if alt_price is not None:
                         last_price = alt_price
@@ -222,7 +236,8 @@ class YFinanceProvider(BaseDataProvider):
                             year_low = getattr(alt_fast, "year_low", None) if alt_fast else alt_info.get("fiftyTwoWeekLow")
                         if not currency or currency == "USD":
                             currency = getattr(alt_fast, "currency", None) if alt_fast else alt_info.get("currency", "INR")
-                        info = alt_info
+                        if alt_info:
+                            info = alt_info
                         break
                 except Exception:
                     pass

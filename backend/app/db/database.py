@@ -8,7 +8,7 @@ from backend.app.core.config import settings
 from backend.app.db.migrations import run_versioned_migrations
 
 _is_sqlite = "sqlite" in settings.DATABASE_URL.lower()
-_connect_args = {"check_same_thread": False} if _is_sqlite else {}
+_connect_args = {"check_same_thread": False, "timeout": 15} if _is_sqlite else {}
 
 engine = create_async_engine(
     settings.DATABASE_URL,
@@ -45,6 +45,9 @@ async def init_db() -> int:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         dialect = conn.dialect.name
+        if dialect == "sqlite":
+            await conn.execute(text("PRAGMA journal_mode=WAL"))
+            await conn.execute(text("PRAGMA synchronous=NORMAL"))
         return await run_versioned_migrations(conn, dialect)
 
 

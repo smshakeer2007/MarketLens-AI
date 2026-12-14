@@ -62,8 +62,8 @@ export const StockDetailPage: React.FC = () => {
     queryKey: ['stockInfo', ticker],
     queryFn: () => getStockInfo(ticker),
     refetchInterval: isMarketOpen ? 15000 : false, // Only poll real-time market quotes when market is open
-    staleTime: 10000,
-    retry: 2,
+    staleTime: 30000,
+    retry: 1,
   });
 
   const {
@@ -74,8 +74,8 @@ export const StockDetailPage: React.FC = () => {
   } = useQuery({
     queryKey: ['stockHistory', ticker, selectedRange],
     queryFn: () => getStockHistory(ticker, selectedRange),
-    staleTime: 60000,
-    retry: 2,
+    staleTime: 120000,
+    retry: 1,
   });
 
   const {
@@ -86,8 +86,8 @@ export const StockDetailPage: React.FC = () => {
   } = useQuery({
     queryKey: ['stockIndicators', ticker, selectedRange],
     queryFn: () => getStockIndicators(ticker, selectedRange),
-    staleTime: 60000,
-    retry: 2,
+    staleTime: 120000,
+    retry: 1,
   });
 
   const {
@@ -98,8 +98,8 @@ export const StockDetailPage: React.FC = () => {
   } = useQuery({
     queryKey: ['stockTrend', ticker, selectedRange],
     queryFn: () => getStockTrend(ticker, selectedRange),
-    staleTime: 60000,
-    retry: 2,
+    staleTime: 120000,
+    retry: 1,
   });
 
   const {
@@ -112,12 +112,13 @@ export const StockDetailPage: React.FC = () => {
         anchorDate: vwapAnchorDate || undefined,
       }),
     enabled: advancedNeeded,
-    staleTime: 60000,
+    staleTime: 120000,
     retry: 1,
   });
 
-  const isLoading = isInfoLoading || isHistoryLoading || isIndicatorsLoading || isTrendLoading;
-  const isError = isInfoError || isHistoryError || isIndicatorsError || isTrendError;
+  // Render overview as soon as core data arrives; trend loads non-blockingly for the Technicals tab
+  const isLoading = isInfoLoading || isHistoryLoading || isIndicatorsLoading;
+  const isError = isInfoError || isHistoryError || isIndicatorsError;
 
   // Auto-recovery: If a BSE (.BO) ticker fails due to Yahoo Finance missing historical bars,
   // automatically redirect to the active National Stock Exchange (.NS) symbol where complete data is available.
@@ -399,9 +400,22 @@ export const StockDetailPage: React.FC = () => {
           )}
 
           {/* Tab 2: Technicals & Signal Score View */}
-          {activeTab === 'technicals' && trend && (
+          {activeTab === 'technicals' && (
             <div>
-              <TrendAnalysisPanel trend={trend} />
+              {isTrendLoading && (
+                <div className="flex items-center justify-center min-h-[30vh] text-slate-400 text-sm animate-pulse">
+                  Loading Technicals &amp; Signal Score…
+                </div>
+              )}
+              {!isTrendLoading && isTrendError && (
+                <div className="p-6 rounded-xl bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 text-center text-sm text-rose-600 dark:text-rose-400">
+                  Failed to load trend analysis.{' '}
+                  <button onClick={() => refetchTrend()} className="underline font-semibold ml-1">
+                    Retry
+                  </button>
+                </div>
+              )}
+              {!isTrendLoading && trend && <TrendAnalysisPanel trend={trend} />}
             </div>
           )}
 
