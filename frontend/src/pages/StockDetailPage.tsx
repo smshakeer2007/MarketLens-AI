@@ -37,6 +37,24 @@ import { detectTickerMarket } from '../utils/advancedUtils';
 import { checkClientMarketOpen } from '../hooks/useLiveTicker';
 import { BarChart3, Cpu, FileText, Newspaper, AlertCircle, RefreshCw, Layers, ArrowRight, HelpCircle, Award, Compass, Bot } from 'lucide-react';
 
+function readCachedJson<T>(key: string): T | undefined {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return undefined;
+    return JSON.parse(raw) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeCachedJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
 export const StockDetailPage: React.FC = () => {
   const { ticker: paramTicker } = useParams<{ ticker: string }>();
   const navigate = useNavigate();
@@ -60,7 +78,12 @@ export const StockDetailPage: React.FC = () => {
     refetch: refetchInfo,
   } = useQuery({
     queryKey: ['stockInfo', ticker],
-    queryFn: () => getStockInfo(ticker),
+    queryFn: async () => {
+      const res = await getStockInfo(ticker);
+      writeCachedJson(`ml_cache_info_${ticker}`, res);
+      return res;
+    },
+    placeholderData: () => readCachedJson(`ml_cache_info_${ticker}`),
     refetchInterval: isMarketOpen ? 15000 : false, // Only poll real-time market quotes when market is open
     staleTime: 30000,
     retry: 1,
@@ -73,7 +96,12 @@ export const StockDetailPage: React.FC = () => {
     refetch: refetchHistory,
   } = useQuery({
     queryKey: ['stockHistory', ticker, selectedRange],
-    queryFn: () => getStockHistory(ticker, selectedRange),
+    queryFn: async () => {
+      const res = await getStockHistory(ticker, selectedRange);
+      writeCachedJson(`ml_cache_hist_${ticker}_${selectedRange}`, res);
+      return res;
+    },
+    placeholderData: () => readCachedJson(`ml_cache_hist_${ticker}_${selectedRange}`),
     staleTime: 120000,
     retry: 1,
   });
@@ -85,7 +113,12 @@ export const StockDetailPage: React.FC = () => {
     refetch: refetchIndicators,
   } = useQuery({
     queryKey: ['stockIndicators', ticker, selectedRange],
-    queryFn: () => getStockIndicators(ticker, selectedRange),
+    queryFn: async () => {
+      const res = await getStockIndicators(ticker, selectedRange);
+      writeCachedJson(`ml_cache_ind_${ticker}_${selectedRange}`, res);
+      return res;
+    },
+    placeholderData: () => readCachedJson(`ml_cache_ind_${ticker}_${selectedRange}`),
     staleTime: 120000,
     retry: 1,
   });
