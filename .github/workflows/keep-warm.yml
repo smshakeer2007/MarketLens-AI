@@ -2,16 +2,20 @@ name: Optional Keep-Warm Ping
 
 on:
   schedule:
-    # Runs every 14 minutes to help prevent free-tier backend sleep; disabled unless BACKEND_HEALTH_URL is set.
-    - cron: "*/14 * * * *"
+    # Runs every 10 minutes (accounting for GitHub Actions cron jitter) to prevent Render free-tier 15-min sleep
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 jobs:
   ping:
-    if: ${{ vars.BACKEND_HEALTH_URL != '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Ping backend /health
         env:
           HEALTH_URL: ${{ vars.BACKEND_HEALTH_URL }}
-        run: curl --fail --silent --show-error --max-time 20 "$HEALTH_URL"
+        run: |
+          TARGET="$HEALTH_URL"
+          if [ -z "$TARGET" ] || [[ "$TARGET" == *"<your-render-service>"* ]]; then
+            TARGET="https://marketlens-backend-abv8.onrender.com/health"
+          fi
+          curl --fail --silent --show-error --max-time 60 --retry 1 "$TARGET"
