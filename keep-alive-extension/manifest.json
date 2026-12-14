@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "MarketLens AI Keep-Alive",
+  "version": "1.0.0",
+  "description": "Pings the MarketLens AI backend in the background so Render stays warm and the app opens instantly.",
+  "permissions": [
+    "alarms",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://marketlens-backend-abv8.onrender.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "MarketLens AI Keep-Alive"
+  }
+}

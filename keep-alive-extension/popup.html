@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>MarketLens AI Keep-Alive</title>
+  <style>
+    body {
+      width: 310px;
+      margin: 0;
+      padding: 14px;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #f1f5f9;
+      font-size: 13px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .title {
+      font-weight: 700;
+      font-size: 14px;
+      color: #ffffff;
+    }
+    .badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .badge-ok {
+      background: rgba(16, 185, 129, 0.2);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+    }
+    .badge-err {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 5px;
+      font-size: 12px;
+    }
+    .row:last-child {
+      margin-bottom: 0;
+    }
+    .label {
+      color: #94a3b8;
+    }
+    .val {
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    select, button {
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    select {
+      flex: 1;
+      padding: 6px 8px;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+    }
+    .btn {
+      padding: 7px 10px;
+      border: none;
+      color: #ffffff;
+      background: #2563eb;
+    }
+    .btn:hover {
+      background: #1d4ed8;
+    }
+    .btn-secondary {
+      background: #334155;
+    }
+    .btn-secondary:hover {
+      background: #475569;
+    }
+    .full {
+      width: 100%;
+      display: block;
+      text-align: center;
+      text-decoration: none;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: #10b981;
+      color: #0f172a;
+      font-weight: 700;
+      box-sizing: border-box;
+    }
+    .full:hover {
+      background: #34d399;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">MarketLens Keep-Alive</div>
+    <span id="statusBadge" class="badge badge-ok">Checking...</span>
+  </div>
+
+  <div class="card">
+    <div class="row"><span class="label">Backend Status</span><span id="statusText" class="val">—</span></div>
+    <div class="row"><span class="label">Latency</span><span id="latencyText" class="val">—</span></div>
+    <div class="row"><span class="label">Last Ping</span><span id="lastPingText" class="val">—</span></div>
+    <div class="row"><span class="label">Total Pings</span><span id="countText" class="val">0</span></div>
+  </div>
+
+  <div class="toggle-row">
+    <label for="enabledToggle">Auto Keep-Alive Enabled</label>
+    <input id="enabledToggle" type="checkbox" checked />
+  </div>
+
+  <div class="controls">
+    <select id="intervalSelect">
+      <option value="15">Every 15 sec</option>
+      <option value="30">Every 30 sec</option>
+      <option value="60">Every 1 min</option>
+      <option value="300">Every 5 min</option>
+    </select>
+    <button id="pingNowBtn" class="btn">Ping Now</button>
+  </div>
+
+  <a class="full" href="https://smshakeer2007.github.io/MarketLens-AI/" target="_blank">Open MarketLens AI</a>
+
+  <script src="popup.js"></script>
+</body>
+</html>
