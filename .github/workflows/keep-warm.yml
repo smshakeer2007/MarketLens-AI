@@ -14,8 +14,8 @@ jobs:
         env:
           HEALTH_URL: ${{ vars.BACKEND_HEALTH_URL }}
         run: |
-          TARGET="$HEALTH_URL"
-          if [ -z "$TARGET" ] || [[ "$TARGET" == *"<your-render-service>"* ]]; then
+          TARGET="$(printf '%s' "$HEALTH_URL" | tr -d '[:space:]')"
+          if [ -z "$TARGET" ] || [[ "$TARGET" == *"<"* ]] || [[ "$TARGET" == *">"* ]] || [[ ! "$TARGET" =~ ^https?://[A-Za-z0-9.-]+(/.*)?$ ]]; then
             TARGET="https://marketlens-backend-abv8.onrender.com/health"
           fi
           curl --fail --silent --show-error --max-time 60 --retry 1 "$TARGET"
